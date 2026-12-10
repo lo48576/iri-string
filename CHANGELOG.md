@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+* Fix password removal and replacement for userinfo without a password
+
+### Fixed
+* Fix password removal and replacement for userinfo without a password
+    + When the userinfo had no colon (such as `http://user@example.com/`),
+      `remove_password_inline()` removed the last character of the user
+      name (`http://use@example.com/`). This could also break the IRI (such
+      as `http://%41@example.com/` to `http://%4@example.com/`), or panic
+      when the last character was non-ASCII.
+    + `PasswordMasked::replace_password()` and `replace_password_with()`
+      inserted the replacement after the user name even though there was no
+      password (such as `http://user****@example.com/`).
+
 ## [0.7.16]
 
 * Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
