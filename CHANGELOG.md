@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.7.16]
+
+* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
+* Fix `RiString::replace_host*()` methods panicking in debug builds when
+  the IRI has a fragment
+
+### Fixed
+* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
+    + Normalization removes an empty port and its `:` delimiter (such as
+      `http://example.com:/` to `http://example.com/`), but
+      `is_normalized()`, `is_normalized_rfc3986()`, and
+      `is_normalized_but_authorityless_relative_path_preserved()` returned
+      `true` for such IRIs.
+* Fix `replace_host*()` methods of `RiString` panicking in debug builds when
+  the IRI has a fragment
+    + `RiString::{,try_}replace_host{,_reg_name}()` mistakenly checked the
+      resulting string as an absolute IRI (which cannot have a fragment) via a
+      debug assertion, so they always panicked in debug builds for IRIs with a
+      fragment (such as `https://example.com/#frag`).
+
 ## [0.7.15]
 
 * Add a function to create a URI template from non-ASCII string
@@ -1204,7 +1224,8 @@ Beleive rustdoc rather than this CHANGELOG.**
 
 Totally rewritten.
 
-[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.15...develop>
+[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.16...develop>
+[0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.16>
 [0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.15>
 [0.7.14]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.14>
 [0.7.13]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.13>
