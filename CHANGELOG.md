@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.16]
+
 * Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
 * Fix `RiString::replace_host*()` methods panicking in debug builds when
   the IRI has a fragment
@@ -1222,7 +1224,8 @@ Beleive rustdoc rather than this CHANGELOG.**
 
 Totally rewritten.
 
-[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.15...develop>
+[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.16...develop>
+[0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.16>
 [0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.15>
 [0.7.14]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.14>
 [0.7.13]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.13>

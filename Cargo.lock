@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "iri-string"
-version = "0.7.15"
+version = "0.7.16"
 dependencies = [
  "memchr",
  "serde",
