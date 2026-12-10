@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 * Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
+* Fix `RiString::replace_host*()` methods panicking in debug builds when
+  the IRI has a fragment
 
 ### Fixed
 * Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
@@ -11,6 +13,12 @@
       `is_normalized()`, `is_normalized_rfc3986()`, and
       `is_normalized_but_authorityless_relative_path_preserved()` returned
       `true` for such IRIs.
+* Fix `replace_host*()` methods of `RiString` panicking in debug builds when
+  the IRI has a fragment
+    + `RiString::{,try_}replace_host{,_reg_name}()` mistakenly checked the
+      resulting string as an absolute IRI (which cannot have a fragment) via a
+      debug assertion, so they always panicked in debug builds for IRIs with a
+      fragment (such as `https://example.com/#frag`).
 
 ## [0.7.15]
 
