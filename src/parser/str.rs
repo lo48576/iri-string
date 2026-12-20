@@ -58,16 +58,98 @@ pub(crate) fn rfind(haystack: &[u8], needle: u8) -> Option<usize> {
     memchr::memrchr(needle, haystack)
 }
 
+/// Per-byte `0x01` lane mask for 64-bit SWAR equality checks.
+#[cfg(not(feature = "memchr"))]
+const SWAR_LO: u64 = 0x0101_0101_0101_0101;
+/// Per-byte `0x80` high-bit mask for 64-bit SWAR equality checks.
+#[cfg(not(feature = "memchr"))]
+const SWAR_HI: u64 = 0x8080_8080_8080_8080;
+
+/// Finds the first occurrence of `needle` using carry-safe 8-byte SWAR.
+#[cfg(not(feature = "memchr"))]
+#[inline]
+#[must_use]
+fn find_byte(haystack: &[u8], needle: u8) -> Option<usize> {
+    let mask = u64::from(needle).wrapping_mul(SWAR_LO);
+    let mut off = 0usize;
+    let mut chunks = haystack.chunks_exact(8);
+    for chunk in &mut chunks {
+        let mut buf = [0u8; 8];
+        buf.copy_from_slice(chunk);
+        let x = u64::from_le_bytes(buf) ^ mask;
+        let hit = x.wrapping_sub(SWAR_LO) & !x & SWAR_HI;
+        if hit != 0 {
+            return Some(off + (hit.trailing_zeros() as usize >> 3));
+        }
+        off += 8;
+    }
+    if chunks.remainder().is_empty() {
+        return None;
+    }
+    if haystack.len() >= 8 {
+        let tail_off = haystack.len() - 8;
+        let mut buf = [0u8; 8];
+        buf.copy_from_slice(&haystack[tail_off..]);
+        let x = u64::from_le_bytes(buf) ^ mask;
+        let hit = x.wrapping_sub(SWAR_LO) & !x & SWAR_HI;
+        if hit != 0 {
+            return Some(tail_off + (hit.trailing_zeros() as usize >> 3));
+        }
+        return None;
+    }
+    chunks.remainder().iter().position(|&b| b == needle)
+}
+
+/// Finds the first occurrence of `needle1` or `needle2` using carry-safe 8-byte SWAR.
+#[cfg(not(feature = "memchr"))]
+#[inline]
+#[must_use]
+fn find_byte2(haystack: &[u8], needle1: u8, needle2: u8) -> Option<usize> {
+    let m1 = u64::from(needle1).wrapping_mul(SWAR_LO);
+    let m2 = u64::from(needle2).wrapping_mul(SWAR_LO);
+    let mut off = 0usize;
+    let mut chunks = haystack.chunks_exact(8);
+    for chunk in &mut chunks {
+        let mut buf = [0u8; 8];
+        buf.copy_from_slice(chunk);
+        let w = u64::from_le_bytes(buf);
+        let x1 = w ^ m1;
+        let x2 = w ^ m2;
+        let hit = ((x1.wrapping_sub(SWAR_LO) & !x1) | (x2.wrapping_sub(SWAR_LO) & !x2)) & SWAR_HI;
+        if hit != 0 {
+            return Some(off + (hit.trailing_zeros() as usize >> 3));
+        }
+        off += 8;
+    }
+    if chunks.remainder().is_empty() {
+        return None;
+    }
+    if haystack.len() >= 8 {
+        let tail_off = haystack.len() - 8;
+        let mut buf = [0u8; 8];
+        buf.copy_from_slice(&haystack[tail_off..]);
+        let w = u64::from_le_bytes(buf);
+        let x1 = w ^ m1;
+        let x2 = w ^ m2;
+        let hit = ((x1.wrapping_sub(SWAR_LO) & !x1) | (x2.wrapping_sub(SWAR_LO) & !x2)) & SWAR_HI;
+        if hit != 0 {
+            return Some(tail_off + (hit.trailing_zeros() as usize >> 3));
+        }
+        return None;
+    }
+    chunks
+        .remainder()
+        .iter()
+        .position(|&b| b == needle1 || b == needle2)
+}
+
 /// Finds the first needle, and returns the string before it and the rest.
 ///
 /// If `needle` is not found, returns `None`.
 #[cfg(not(feature = "memchr"))]
 #[must_use]
 pub(crate) fn find_split(haystack: &str, needle: u8) -> Option<(&str, &str)> {
-    haystack
-        .bytes()
-        .position(|b| b == needle)
-        .map(|pos| haystack.split_at(pos))
+    find_byte(haystack.as_bytes(), needle).map(|pos| haystack.split_at(pos))
 }
 
 /// Finds the first needle, and returns the string before it and the rest.
@@ -106,10 +188,7 @@ pub(crate) fn rfind_split2(haystack: &str, needle1: u8, needle2: u8) -> Option<(
 #[cfg(not(feature = "memchr"))]
 #[must_use]
 pub(crate) fn find_split2(haystack: &str, needle1: u8, needle2: u8) -> Option<(&str, &str)> {
-    haystack
-        .bytes()
-        .position(|b| b == needle1 || b == needle2)
-        .map(|pos| haystack.split_at(pos))
+    find_byte2(haystack.as_bytes(), needle1, needle2).map(|pos| haystack.split_at(pos))
 }
 
 /// Finds the first needle, and returns the string before it and the rest.
@@ -165,11 +244,7 @@ where
         + ops::Index<RangeFrom<usize>, Output = T>
         + ops::Index<RangeTo<usize>, Output = T>,
 {
-    haystack
-        .as_ref()
-        .iter()
-        .position(|&b| b == needle)
-        .map(|pos| (&haystack[..pos], &haystack[(pos + 1)..]))
+    find_byte(haystack.as_ref(), needle).map(|pos| (&haystack[..pos], &haystack[(pos + 1)..]))
 }
 
 /// Finds the first needle, and returns the string before it and after it.
