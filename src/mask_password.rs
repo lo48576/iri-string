@@ -23,14 +23,15 @@ pub(crate) fn password_range_to_hide<S: Spec>(iri: &RiReferenceStr<S>) -> Option
     /// Spec-agnostic internal implementation of `password_range_to_hide`.
     fn inner(iri: &str, userinfo: &str) -> Option<Range<usize>> {
         // Userinfo without a colon has no password.
-        let colon = userinfo.find(':')?;
+        let user_len = userinfo.find(':')?;
         // Length (including `//`) before the `authority` compontent.
         // 2: `"//".len()`.
         let authority_start = 2 + iri
             .find("//")
             .expect("`authority` component must be prefixed with `//`");
         let end = authority_start + userinfo.len();
-        let start = authority_start + colon + 1;
+        // 1: Length of a colon after the user.
+        let start = authority_start + user_len + 1;
         Some(start..end)
     }
 
