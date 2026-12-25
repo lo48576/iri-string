@@ -300,3 +300,40 @@ mod issue_67 {
         assert_eq!(iri, "foo:/path#frag");
     }
 }
+
+/// <https://github.com/lo48576/iri-string/issues/69>
+#[cfg(feature = "alloc")]
+mod issue_69 {
+    use iri_string::types::{UriAbsoluteStr, UriReferenceStr};
+
+    #[test]
+    fn long_paths_with_trailing_dot_segments() {
+        let segments = "a/".repeat(200_000);
+        let base = UriAbsoluteStr::new("http://example.com/base/file").expect("valid base URI");
+
+        for (leading_slash, tail, expected_segments) in [
+            ("", ".", segments.as_str()),
+            ("", "..", &segments[2..]),
+            ("/", ".", segments.as_str()),
+        ] {
+            let path = format!("{leading_slash}{segments}{tail}");
+            let absolute = format!("scheme:{path}");
+            let uri = UriAbsoluteStr::new(&absolute).expect("valid absolute URI");
+            assert_eq!(
+                uri.normalize().to_string(),
+                format!("scheme:{leading_slash}{expected_segments}")
+            );
+
+            let reference = UriReferenceStr::new(&path).expect("valid URI reference");
+            let base_dir = if leading_slash.is_empty() {
+                "base/"
+            } else {
+                ""
+            };
+            assert_eq!(
+                reference.resolve_against(base).to_string(),
+                format!("http://example.com/{base_dir}{expected_segments}")
+            );
+        }
+    }
+}

@@ -3,6 +3,9 @@
 use core::fmt;
 use core::ops::{ControlFlow, Range};
 
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+
 use crate::parser::str::{find_split_hole, rfind};
 use crate::spec::{Spec, UriSpec};
 
@@ -218,7 +221,14 @@ impl PathToNormalize<'_> {
         let mut only_a_slash_is_written = None;
         // `true` if the path may have not yet handled dot segments.
         let mut may_have_not_yet_resolved_dot_segments = true;
+        // Keep the first pass allocation-free so paths without dot segments
+        // can still be written in bulk. If another pass is needed, allow it
+        // to queue all remaining segments in one scan.
+        #[cfg(feature = "alloc")]
+        let mut grow_queue = false;
         // Scan for the dot segments and resolve them.
+        // Without `alloc`, each pass scans the remaining path but can only
+        // emit a fixed number of segments, so the worst case is quadratic.
         while !self.is_empty() && may_have_not_yet_resolved_dot_segments {
             /// The size of the queue to track the path segments.
             ///
@@ -231,9 +241,15 @@ impl PathToNormalize<'_> {
                 authority_is_present,
                 f,
                 op,
+                #[cfg(feature = "alloc")]
+                grow_queue,
             )?;
             if matches!(ret, ControlFlow::Break(_)) {
                 return Ok(());
+            }
+            #[cfg(feature = "alloc")]
+            {
+                grow_queue = true;
             }
         }
 
@@ -289,6 +305,7 @@ impl PathToNormalize<'_> {
         authority_is_present: bool,
         f: &mut W,
         op: NormalizationOp,
+        #[cfg(feature = "alloc")] grow_queue: bool,
     ) -> Result<ControlFlow<()>, fmt::Error>
     where
         S: Spec,
@@ -329,6 +346,8 @@ impl PathToNormalize<'_> {
         }
 
         // Find decisive path segments from higher to lower.
+        #[cfg(feature = "alloc")]
+        let mut overflow = Vec::new();
         let (segname_queue, first_segment_has_leading_slash, resolved_end): (
             [Option<&'_ str>; QUEUE_SIZE],
             bool,
@@ -354,9 +373,27 @@ impl PathToNormalize<'_> {
                         if let Some(dest) = segname_queue.get_mut(level) {
                             *dest = None;
                         }
+                        #[cfg(feature = "alloc")]
+                        overflow.truncate(level.saturating_sub(QUEUE_SIZE));
                     }
                     SegmentKind::Normal => {
-                        if let Some(dest) = segname_queue.get_mut(level) {
+                        let dest = segname_queue.get_mut(level);
+                        #[cfg(feature = "alloc")]
+                        let dest = dest.or_else(|| {
+                            // If allocation fails, keep scanning with the slots
+                            // already available. Grow only at the next depth
+                            // so the queue never has a gap.
+                            if grow_queue
+                                && level - QUEUE_SIZE == overflow.len()
+                                && overflow.try_reserve(1).is_ok()
+                            {
+                                overflow.push(None);
+                                overflow.last_mut()
+                            } else {
+                                None
+                            }
+                        });
+                        if let Some(dest) = dest {
                             *dest = Some(seg.segment(self));
                             *may_have_not_yet_resolved_dot_segments = false;
                             resolved_end = seg.name_range.end;
@@ -372,8 +409,11 @@ impl PathToNormalize<'_> {
             (segname_queue, first_segment_has_leading_slash, resolved_end)
         };
 
-        // At this point, `segname_queue` has the prefix of the resolved path.
-        for segname in segname_queue.iter().flatten() {
+        // At this point, the queue has the prefix of the resolved path.
+        let segnames = segname_queue.iter().flatten();
+        #[cfg(feature = "alloc")]
+        let segnames = segnames.chain(overflow.iter().flatten());
+        for segname in segnames {
             PathToNormalize::emit_segment::<S, _>(
                 f,
                 only_a_slash_is_written,

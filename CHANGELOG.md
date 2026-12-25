@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+* Fix normalization and resolution taking quadratic time for long paths
+  with dot segments when the `alloc` feature is enabled
+    + A path with many segments and a dot segment near its end (such as
+      `a/a/.../a/.`) was scanned again for every 8 segments written. The
+      segment queue now grows after the first scan, so the rest of the path is
+      resolved in one more scan. Builds without `alloc` keep the fixed-size
+      queue.
+    + See [issue #69](https://github.com/lo48576/iri-string/issues/69).
+
 ## [0.7.16]
 
 * Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
