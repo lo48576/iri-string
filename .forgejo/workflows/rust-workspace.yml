@@ -11,6 +11,7 @@ env:
 
 jobs:
   format:
+    name: format (Rust ${{ matrix.rust-channel }})
     runs-on: docker
     continue-on-error: ${{ matrix.rust-channel != matrix.msrv }}
     strategy:
