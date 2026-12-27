@@ -66,16 +66,8 @@ jobs:
           du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
-          echo '##[group]du --total --human-readable --max-depth=1 vendor/ | sort ...'
-          du --total --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse
-          echo '##[endgroup]'
-
           echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
           du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
-          echo '##[endgroup]'
-
-          echo '##[group]du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort ...'
-          du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
   repo-msrv-consistency:
@@ -132,14 +124,6 @@ jobs:
           du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
-          echo '##[group]du --total --human-readable --max-depth=1 vendor/ | sort ...'
-          du --total --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse
-          echo '##[endgroup]'
-
           echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
           du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
-          echo '##[endgroup]'
-
-          echo '##[group]du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort ...'
-          du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'

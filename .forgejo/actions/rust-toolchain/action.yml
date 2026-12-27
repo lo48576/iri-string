@@ -94,3 +94,9 @@ runs:
           echo "[command]cp -v \"$CONFIG_SRC\" ~/.cargo/config.toml"
           cp -v "$CONFIG_SRC" ~/.cargo/config.toml
         fi
+
+    - run: |
+        echo '::group::Sizes of rust toolchains'
+        echo '[command]du --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse'
+        du --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse
+        echo '##[endgroup]'
