@@ -106,6 +106,18 @@ jobs:
           du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
+          echo '##[group]du --total --human-readable --max-depth=1 vendor/ | sort ...'
+          du --total --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
+          echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
+          du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
+          echo '##[group]du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort ...'
+          du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
   # Tests with the current environment (newer deps, newer toolchain, etc.)
   #
   # Basically these are guaranteed by best-effort basis at best, because we cannot always avoid
@@ -205,4 +217,16 @@ jobs:
         run: |
           echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
           du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
+          echo '##[group]du --total --human-readable --max-depth=1 vendor/ | sort ...'
+          du --total --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
+          echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
+          du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
+          echo '##[group]du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort ...'
+          du --total --human-readable --max-depth=1 ~/.rustup/toolchains/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
