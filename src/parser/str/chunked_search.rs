@@ -193,3 +193,203 @@ pub(super) fn rfind_byte<const NUM_NEEDLES: usize>(
         .expect("the chunk is created from CHUNK_SIZE-bytes slice");
     find_byte_from_chunk::<SCAN_DIRECTION_BACKWARD, NUM_NEEDLES>(chunk, &splatted_needles)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TODO: `std::range::Range` is stable since Rust 1.96.0.
+    use core::ops::Range;
+
+    /// The number of haystacks to test.
+    const ITER_COUNT: usize = 1 << 16;
+    /// The range of haystack length to test.
+    ///
+    /// * 0: No need to test empty haystack again and again, so this is excluded.
+    /// * 1--7: Not long enough to do a chunked search. Only runs naive search.
+    /// * 8: Runs a search with single chunk
+    /// * 9--15: Runs two searches with overlapping two chunks.
+    /// * 16: Runs two searches with non-overlapping two chunks.
+    /// * 17--24: Runs three searches with three chunks.
+    /// * 25--32: Runs four searches with four chunks.
+    /// * 33: Runs five searches with five chunks.
+    ///
+    /// No specific reasons for choosing 33 as the max, but note that too short
+    /// haystacks will have very low hit rate with the random needle.
+    const HAYSTACK_LEN_RANGE: Range<usize> = 1..34;
+
+    /// `xorshift64*` PRNG.
+    ///
+    /// See <https://www.jstatsoft.org/v08/i14/paper> and
+    /// <https://arxiv.org/abs/1402.6246>.
+    struct Xorshift64Star(u64);
+    impl Default for Xorshift64Star {
+        fn default() -> Self {
+            Self(88172645463325252)
+        }
+    }
+    impl Xorshift64Star {
+        /// Generates a random `u64` value.
+        fn gen_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(2685821657736338717)
+        }
+    }
+
+    /// An iterator that emits random bytes.
+    #[derive(Default)]
+    struct RandomBytes {
+        rng: Xorshift64Star,
+        buf: u64,
+    }
+    impl RandomBytes {
+        /// Generates a random byte.
+        fn gen(&mut self) -> u8 {
+            if self.buf == 0 {
+                // Fill the buffer because it is empty.
+                self.buf = self.rng.gen_u64();
+            }
+            let result = (self.buf >> 56) as u8;
+            self.buf <<= 8;
+            result
+        }
+        /// Generates a random `u64` value.
+        fn gen_u64(&mut self) -> u64 {
+            let mut buf = [0u8; 8];
+            buf.fill_with(|| self.gen());
+            // Not using native endian to make the result platform-independent.
+            u64::from_le_bytes(buf)
+        }
+        /// Generates a random `usize` value inside the range.
+        fn gen_usize_in(&mut self, range: Range<usize>) -> usize {
+            let random_max = range.end - range.start;
+            // Using modulo may make the result biased when `random_max` is not
+            // a power of two, but a small bias here is acceptable.
+            //
+            // Using `u64` here to make the result platform-independent.
+            let random = (self.gen_u64() % (random_max as u64)) as usize;
+            range.start + random
+        }
+    }
+
+    /// Fills the buffer with random bytes with the random length within the range.
+    fn random_array<'a>(
+        buf: &'a mut [u8],
+        rng: &mut RandomBytes,
+        len_range: Range<usize>,
+    ) -> &'a mut [u8] {
+        assert!(
+            buf.len() >= (len_range.end - 1),
+            "the buffer should have enough capacity"
+        );
+        assert!(len_range.end >= len_range.start);
+        let len = rng.gen_usize_in(len_range);
+        let result = &mut buf[..len];
+        result.fill_with(|| rng.gen());
+        result
+    }
+
+    /// Checks the correctness of `find_byte` or `rfind_byte`.
+    ///
+    /// Compares the results of `find_byte` or `rfind_byte` with the
+    /// corresponding naive implementations.
+    fn test_find_n<const SCAN_FORWARD: bool, const NUM_NEEDLES: usize>() {
+        let mut rng = RandomBytes::default();
+        let mut buf = [0_u8; HAYSTACK_LEN_RANGE.end - 1];
+        for _ in 0..ITER_COUNT {
+            let haystack = random_array(&mut buf, &mut rng, HAYSTACK_LEN_RANGE);
+            let mut needles = [0u8; NUM_NEEDLES];
+            needles.fill_with(|| rng.gen());
+            if SCAN_FORWARD {
+                assert_eq!(
+                    find_byte(haystack, needles),
+                    haystack.iter().position(|b| needles.contains(b)),
+                    "haystack={haystack:02x?}, needles={needles:02x?}"
+                );
+            } else {
+                assert_eq!(
+                    rfind_byte(haystack, needles),
+                    haystack.iter().rposition(|b| needles.contains(b)),
+                    "haystack={haystack:02x?}, needles={needles:02x?}"
+                );
+            }
+        }
+    }
+
+    /// Checks the correctness of `find_byte` or `rfind_byte`.
+    ///
+    /// Compares the results of `find_byte` or `rfind_byte` with the
+    /// corresponding naive implementations, with the needles all chosen
+    /// from the haystack.
+    fn test_find_with_guaranteed_needles_n<const SCAN_FORWARD: bool, const NUM_NEEDLES: usize>() {
+        let mut rng = RandomBytes::default();
+        let mut buf = [0_u8; HAYSTACK_LEN_RANGE.end - 1];
+        for _ in 0..ITER_COUNT {
+            let haystack = random_array(&mut buf, &mut rng, HAYSTACK_LEN_RANGE);
+            let needles = {
+                let mut needle_indices = [0; NUM_NEEDLES];
+                needle_indices.fill_with(|| rng.gen_usize_in(0..haystack.len()));
+                needle_indices.map(|i| haystack[i])
+            };
+            if SCAN_FORWARD {
+                assert_eq!(
+                    find_byte(haystack, needles).expect("needles are chosen from the haystack"),
+                    haystack
+                        .iter()
+                        .position(|b| needles.contains(b))
+                        .expect("needles are chosen from the haystack"),
+                    "haystack={haystack:02x?}, needles={needles:02x?}"
+                );
+            } else {
+                assert_eq!(
+                    rfind_byte(haystack, needles).expect("needles are chosen from the haystack"),
+                    haystack
+                        .iter()
+                        .rposition(|b| needles.contains(b))
+                        .expect("needles are chosen from the haystack"),
+                    "haystack={haystack:02x?}, needles={needles:02x?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn find1() {
+        test_find_n::<true, 1>();
+        test_find_with_guaranteed_needles_n::<true, 1>();
+    }
+
+    #[test]
+    fn find2() {
+        test_find_n::<true, 2>();
+        test_find_with_guaranteed_needles_n::<true, 2>();
+    }
+
+    #[test]
+    fn find3() {
+        test_find_n::<true, 3>();
+        test_find_with_guaranteed_needles_n::<true, 3>();
+    }
+
+    #[test]
+    fn find4() {
+        test_find_n::<true, 4>();
+        test_find_with_guaranteed_needles_n::<true, 4>();
+    }
+
+    #[test]
+    fn rfind1() {
+        test_find_n::<false, 1>();
+        test_find_with_guaranteed_needles_n::<false, 1>();
+    }
+
+    #[test]
+    fn rfind2() {
+        test_find_n::<false, 2>();
+        test_find_with_guaranteed_needles_n::<false, 2>();
+    }
+}
