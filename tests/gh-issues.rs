@@ -345,3 +345,44 @@ mod issue_68 {
         }
     }
 }
+
+/// fix(percent_encode): keep bytes around stray percents in WHATWG decoding
+///
+/// <https://github.com/lo48576/iri-string/pull/73>
+#[cfg(feature = "alloc")]
+mod issue_73 {
+    use iri_string::percent_encode::decode::decode_whatwg_bytes;
+
+    /// Checks the decoded bytes and string for each `(raw, decoded)` pair.
+    fn assert_decoded(cases: &[(&str, &str)]) {
+        for (raw, expected) in cases.iter().copied() {
+            let decoded = decode_whatwg_bytes(raw.as_bytes());
+            assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
+            assert_eq!(
+                decoded.into_string().as_deref(),
+                Ok(expected),
+                "raw={raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn stray_percent_before_first_triplet() {
+        assert_decoded(&[
+            ("100% hello%20world", "100% hello world"),
+            ("%%41", "%A"),
+            ("a%zz%41", "a%zzA"),
+            ("%4%41b", "%4Ab"),
+        ]);
+    }
+
+    #[test]
+    fn stray_percent_after_first_triplet() {
+        assert_decoded(&[
+            ("%41%", "A%"),
+            ("%41%zz", "A%zz"),
+            ("%41%%42", "A%B"),
+            ("%20100% off", " 100% off"),
+        ]);
+    }
+}

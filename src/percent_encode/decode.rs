@@ -93,8 +93,14 @@ impl<'a> PercentDecodedWhatwgBytes<'a> {
             #[cfg(not(feature = "memchr"))]
             let pct_pos = rest.iter().position(|&b| b == b'%')?;
 
+            // `pct_pos` is relative to `rest`, but the prefix length should be
+            // relative to the whole input, since `rest` may start after stray
+            // percent characters.
             let after_pct;
-            (len_before_pct, after_pct) = (pct_pos, &rest[(pct_pos + 1)..]);
+            (len_before_pct, after_pct) = (
+                self.not_yet_decoded.len() - rest.len() + pct_pos,
+                &rest[(pct_pos + 1)..],
+            );
 
             let decoded;
             (decoded, rest) = strip_decode_xdigits2(after_pct);
@@ -167,7 +173,8 @@ impl<'a> PercentDecodedWhatwgBytes<'a> {
 
             let decoded;
             (decoded, rest) = strip_decode_xdigits2(after_pct);
-            result.extend(decoded);
+            // Keep a stray percent character as is.
+            result.push(decoded.unwrap_or(b'%'));
         }
 
         Cow::Owned(result)
