@@ -102,12 +102,14 @@ jobs:
       - name: Statistics
         if: '!cancelled()'
         run: |
-          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
-          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[group]Size of target/'
+          echo '[command]du --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse'
+          du --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
-          echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
-          du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
+          echo '##[group]Size of ~/.cargo/'
+          echo '[command]du --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse'
+          du --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
   # Tests with the current environment (newer deps, newer toolchain, etc.)
@@ -207,10 +209,12 @@ jobs:
       - name: Statistics
         if: '!cancelled()'
         run: |
-          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
-          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[group]Size of target/'
+          echo '[command]du --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse'
+          du --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
 
-          echo '##[group]du --total --human-readable --max-depth=1 ~/.cargo/ | sort ...'
-          du --total --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
+          echo '##[group]Size of ~/.cargo/'
+          echo '[command]du --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse'
+          du --human-readable --max-depth=1 ~/.cargo/ | sort --human-numeric-sort --reverse
           echo '##[endgroup]'
