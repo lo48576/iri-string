@@ -7,6 +7,13 @@ on:
 
 env:
   MSRV: &msrv '1.60'
+  CARGO_INCREMENTAL: 0
+  # TODO: `line-tables-only` is available since Rust 1.71.
+  # See <https://doc.rust-lang.org/cargo/reference/profiles.html#debug>.
+  CARGO_PROFILE_DEV_DEBUG: 1
+  # TODO: `line-tables-only` is available since Rust 1.71.
+  # See <https://doc.rust-lang.org/cargo/reference/profiles.html#debug>.
+  CARGO_PROFILE_TEST_DEBUG: 1
 
 jobs:
   # Baseline that the packages are guaranteed to work.
