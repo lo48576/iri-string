@@ -59,6 +59,13 @@ jobs:
           echo '[command]cargo rustdoc --all-features --package ${{ matrix.package }} -- --cfg docsrs'
           cargo rustdoc --all-features --package ${{ matrix.package }} -- --cfg docsrs
 
+      - name: Statistics
+        if: '!cancelled()'
+        run: |
+          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
+          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
   repo-msrv-consistency:
     runs-on: docker
     steps:
@@ -105,3 +112,10 @@ jobs:
           export RUST_BACKTRACE=1
           echo '[command]cargo test --color=always --frozen --package iri-string-tests --all-targets --profile=dev'
           cargo test --color=always --frozen --package iri-string-tests --all-targets --profile=dev
+
+      - name: Statistics
+        if: '!cancelled()'
+        run: |
+          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
+          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'

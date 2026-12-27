@@ -99,6 +99,13 @@ jobs:
           echo '[command]cargo clippy --color=always --frozen --package ${{ matrix.package.name }} --all-targets --no-deps --no-default-features ${{ matrix.opt-features }} -- --deny warnings'
           cargo clippy --color=always --frozen --package ${{ matrix.package.name }} --all-targets --no-deps --no-default-features ${{ matrix.opt-features }} -- --deny warnings
 
+      - name: Statistics
+        if: '!cancelled()'
+        run: |
+          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
+          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+
   # Tests with the current environment (newer deps, newer toolchain, etc.)
   #
   # Basically these are guaranteed by best-effort basis at best, because we cannot always avoid
@@ -192,3 +199,10 @@ jobs:
         run: |
           echo '[command]cargo clippy --color=always --frozen --package ${{ matrix.package.name }} --all-targets --no-deps --no-default-features ${{ matrix.opt-features }} -- --deny warnings'
           cargo clippy --color=always --frozen --package ${{ matrix.package.name }} --all-targets --no-deps --no-default-features ${{ matrix.opt-features }} -- --deny warnings
+
+      - name: Statistics
+        if: '!cancelled()'
+        run: |
+          echo '##[group]du --total --human-readable --max-depth=1 target/ | sort ...'
+          du --total --human-readable --max-depth=1 target/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
