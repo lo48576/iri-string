@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 * Fix password removal and replacement for userinfo without a password
+* Fix WHATWG percent-decoding losing bytes around stray percent characters
 
 ### Fixed
 * Fix password removal and replacement for userinfo without a password
@@ -14,6 +15,13 @@
     + `PasswordMasked::replace_password()` and `replace_password_with()`
       inserted the replacement after the user name even though there was no
       password (such as `http://user****@example.com/`).
+* Fix WHATWG percent-decoding losing bytes around stray percent characters
+    + `percent_encode::decode::PercentDecodedWhatwgBytes::into_bytes()` and
+      `into_string()` dropped bytes between a stray `%` (not followed by two
+      hex digits) and the next percent-encoded triplet (such as decoding
+      `100% hello%20world` to `100% h world`).
+    + They also dropped a stray `%` after a percent-encoded triplet (such as
+      decoding `%41%` to `A`).
 
 ## [0.7.16]
 
