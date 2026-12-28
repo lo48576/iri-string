@@ -301,6 +301,51 @@ mod issue_67 {
     }
 }
 
+/// fix(mask_password): treat userinfo without a colon as having no password
+///
+/// <https://github.com/lo48576/iri-string/pull/68>
+mod issue_68 {
+    use super::*;
+
+    use iri_string::types::IriReferenceStr;
+    #[cfg(feature = "alloc")]
+    use iri_string::types::IriReferenceString;
+
+    /// IRI references with userinfo but without password (i.e., without a colon).
+    const ABSENT_PASSWORD: &[&str] = &[
+        "http://user@example.com/",
+        "http://@example.com/",
+        "http://%41@example.com/",
+        "http://\u{03B1}@example.com/",
+        "//user@example.com",
+    ];
+
+    #[test]
+    fn replace_absent_password() {
+        for iri in ABSENT_PASSWORD.iter().copied() {
+            let masked = IriReferenceStr::new(iri)
+                .expect("should be valid IRI reference")
+                .mask_password();
+            assert_eq_display!(masked, iri);
+            assert_eq_display!(masked.replace_password("****"), iri, "iri={iri:?}");
+        }
+    }
+
+    #[cfg(feature = "alloc")]
+    #[test]
+    fn remove_absent_password_inline() {
+        for iri in ABSENT_PASSWORD.iter().copied() {
+            let mut s = IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+            s.remove_password_inline();
+            assert_eq!(s, iri);
+
+            let mut s = IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+            s.remove_nonempty_password_inline();
+            assert_eq!(s, iri);
+        }
+    }
+}
+
 /// <https://github.com/lo48576/iri-string/issues/69>
 #[cfg(feature = "alloc")]
 mod issue_69 {
@@ -334,6 +379,82 @@ mod issue_69 {
                 reference.resolve_against(base).to_string(),
                 format!("http://example.com/{base_dir}{expected_segments}")
             );
+        }
+    }
+}
+
+/// fix(percent_encode): keep bytes around stray percents in WHATWG decoding
+///
+/// <https://github.com/lo48576/iri-string/pull/73>
+mod issue_73 {
+    use iri_string::percent_encode::decode::{decode_whatwg_bytes, DecodedFragment};
+
+    /// Checks the decoded bytes and string for each `(raw, decoded)` pair.
+    fn assert_decoded(raw: &str, expected: &str) {
+        let decoded = decode_whatwg_bytes(raw.as_bytes());
+
+        // Test the non-allocating iterator.
+        {
+            let mut expected_rest = expected.as_bytes();
+            for frag in decoded.bytes_fragments() {
+                let buf: [u8; 1];
+                let bytes = match frag {
+                    DecodedFragment::Direct(bytes) => bytes,
+                    DecodedFragment::DecodedByte(byte) => {
+                        buf = [byte];
+                        &buf[..]
+                    }
+                    DecodedFragment::StrayPercent => b"%",
+                };
+                expected_rest = match expected_rest.strip_prefix(bytes) {
+                    Some(rest) => rest,
+                    None => panic!(
+                        "`expected_rest` ({expected_rest:02x?}) is expected to start \
+                         with {bytes:02x?}: raw={raw:?}, expected={expected:?}"
+                    ),
+                };
+            }
+            assert!(
+                expected_rest.is_empty(),
+                "raw={raw:?}, expected={expected:?}"
+            );
+        }
+
+        // Test the allocating functions.
+        #[cfg(feature = "alloc")]
+        {
+            assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
+            assert_eq!(
+                decoded.into_string().as_deref(),
+                Ok(expected),
+                "raw={raw:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn stray_percent_before_first_triplet() {
+        const CASES: &[(&str, &str)] = &[
+            ("100% hello%20world", "100% hello world"),
+            ("%%41", "%A"),
+            ("a%zz%41", "a%zzA"),
+            ("%4%41b", "%4Ab"),
+        ];
+        for &(raw, expected) in CASES {
+            assert_decoded(raw, expected);
+        }
+    }
+
+    #[test]
+    fn stray_percent_after_first_triplet() {
+        const CASES: &[(&str, &str)] = &[
+            ("%41%", "A%"),
+            ("%41%zz", "A%zz"),
+            ("%41%%42", "A%B"),
+            ("%20100% off", " 100% off"),
+        ];
+        for &(raw, expected) in CASES {
+            assert_decoded(raw, expected);
         }
     }
 }

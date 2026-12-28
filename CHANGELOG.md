@@ -2,7 +2,28 @@
 
 ## [Unreleased]
 
+* Fix password removal and replacement for userinfo without a password
+* Fix WHATWG percent-decoding losing bytes around stray percent characters
+* Fix normalization and resolution taking quadratic time for long paths
+  with dot segments when the `alloc` feature is enabled
+
 ### Fixed
+* Fix password removal and replacement for userinfo without a password
+    + When the userinfo had no colon (such as `http://user@example.com/`),
+      `remove_password_inline()` removed the last character of the user
+      name (`http://use@example.com/`). This could also break the IRI (such
+      as `http://%41@example.com/` to `http://%4@example.com/`), or panic
+      when the last character was non-ASCII.
+    + `PasswordMasked::replace_password()` and `replace_password_with()`
+      inserted the replacement after the user name even though there was no
+      password (such as `http://user****@example.com/`).
+* Fix WHATWG percent-decoding losing bytes around stray percent characters
+    + `percent_encode::decode::PercentDecodedWhatwgBytes::into_bytes()` and
+      `into_string()` dropped bytes between a stray `%` (not followed by two
+      hex digits) and the next percent-encoded triplet (such as decoding
+      `100% hello%20world` to `100% h world`).
+    + They also dropped a stray `%` after a percent-encoded triplet (such as
+      decoding `%41%` to `A`).
 * Fix normalization and resolution taking quadratic time for long paths
   with dot segments when the `alloc` feature is enabled
     + A path with many segments and a dot segment near its end (such as
