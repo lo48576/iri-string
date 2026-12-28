@@ -4,6 +4,8 @@
 
 * Fix password removal and replacement for userinfo without a password.
 * Fix WHATWG percent-decoding losing bytes around stray percent characters.
+* Use heap allocation on path normalization when possible to reduce time
+  complexity.
 
 ### Fixed
 * Fix password removal and replacement for userinfo without a password.
@@ -22,6 +24,19 @@
       `100% hello%20world` to `100% h world`).
     + They also dropped a stray `%` after a percent-encoded triplet (such as
       decoding `%41%` to `A`).
+
+### Changed (non-breaking)
+* Use heap allocation on path normalization when possible to reduce time
+  complexity.
+    + Previously, path normalization and resolution were using
+      non-heap-allocating algorithm even when `alloc` feature is enabled. This
+      caused path normalization and resolution to take quadratic time in worst
+      cases.
+    + Now the algorithm uses heap allocation when possible, so they are expected
+      to take linear time (as long as memory allocation succeeds).
+    + Note that the algorithm still handles allocation failure (including the
+      case `alloc` feature is disabled), so they don't fail when allocation
+      failed and are still available without `alloc` feature.
 
 ## [0.7.16]
 

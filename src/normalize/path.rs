@@ -9,6 +9,95 @@ use crate::spec::{Spec, UriSpec};
 use super::pct_case::PctCaseNormalized;
 use super::{Error, NormalizationMode, NormalizationOp};
 
+/// A vector which has fixed-size capacity on the stack and is optionally heap-allocating.
+#[derive(Debug, Clone)]
+struct MaybeBoundedVec<T, const STACK_SIZE: usize> {
+    /// Fixed-size buffer on the stack.
+    buf: [T; STACK_SIZE],
+    /// The number of elements (not the capacity) in the `buf`.
+    buf_len: usize,
+    /// Extra buffer on the heap memory in case more than `STACK_SIZE` capacity is necessary.
+    #[cfg(feature = "alloc")]
+    extra: alloc::vec::Vec<T>,
+}
+
+impl<T: Default + Copy, const STACK_SIZE: usize> Default for MaybeBoundedVec<T, STACK_SIZE> {
+    fn default() -> Self {
+        Self {
+            buf: [T::default(); STACK_SIZE],
+            buf_len: 0,
+            #[cfg(feature = "alloc")]
+            extra: Default::default(),
+        }
+    }
+}
+
+impl<T: Copy, const STACK_SIZE: usize> MaybeBoundedVec<T, STACK_SIZE> {
+    /// Pushes the element to the vector.
+    ///
+    /// This fails when a necessary allocation fails.
+    fn try_push(&mut self, elem: T) -> Result<(), ()> {
+        // Try to push to the stack buffer.
+        if self.buf_len < STACK_SIZE {
+            self.buf[self.buf_len] = elem;
+            self.buf_len += 1;
+            return Ok(());
+        }
+        // Try to push to the extra buffer.
+        #[cfg(feature = "alloc")]
+        if self.extra.try_reserve(1).is_ok() {
+            self.extra.push(elem);
+            return Ok(());
+        }
+        // Cannot push an element.
+        Err(())
+    }
+
+    /// Pops an element and returns it as `Some(_)`.
+    ///
+    /// If the vector is empty, returns `None`.
+    fn pop(&mut self) -> Option<T> {
+        // Pop from the extra buffer.
+        #[cfg(feature = "alloc")]
+        if let Some(elem) = self.extra.pop() {
+            return Some(elem);
+        }
+        // Pop from the stack buffer.
+        if let Some(top_index) = self.buf_len.checked_sub(1) {
+            self.buf_len = top_index;
+            return Some(self.buf[top_index]);
+        }
+        None
+    }
+
+    /// Returns the length of the vector.
+    #[inline]
+    #[must_use]
+    fn len(&self) -> usize {
+        #[cfg(not(feature = "alloc"))]
+        let extra_len = 0;
+        #[cfg(feature = "alloc")]
+        let extra_len = self.extra.len();
+
+        self.buf_len + extra_len
+    }
+
+    /// Returns an iterator of elements.
+    #[inline]
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        let buf_iter = self.buf[..self.buf_len].iter();
+
+        #[cfg(not(feature = "alloc"))]
+        {
+            buf_iter
+        }
+        #[cfg(feature = "alloc")]
+        {
+            buf_iter.chain(self.extra.iter())
+        }
+    }
+}
+
 /// Path that is (possibly) not yet processed or being processed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Path<'a> {
@@ -330,11 +419,11 @@ impl PathToNormalize<'_> {
 
         // Find decisive path segments from higher to lower.
         let (segname_queue, first_segment_has_leading_slash, resolved_end): (
-            [Option<&'_ str>; QUEUE_SIZE],
+            MaybeBoundedVec<&str, QUEUE_SIZE>,
             bool,
             usize,
         ) = {
-            let mut segname_queue: [Option<&'_ str>; QUEUE_SIZE] = [Default::default(); QUEUE_SIZE];
+            let mut segname_queue = MaybeBoundedVec::default();
             let mut first_segment_has_leading_slash = false;
             // The end byte position of the prefix that is being written in this
             // function call. The part before this position is ignorable after
@@ -343,25 +432,37 @@ impl PathToNormalize<'_> {
 
             let mut level: usize = 0;
             for seg in PathSegmentsIter::new(self) {
+                // `level` will be equal to `segname_queue.len()` when all
+                // segments are stored in the queue, and will be larger than
+                // that when `segname_queue.try_push()` failed and `level` is
+                // pointing a segment deeper than `segname_queue` depth.
+                assert!(
+                    (level == segname_queue.len())
+                        || (level > segname_queue.len() && segname_queue.len() >= QUEUE_SIZE),
+                    "level will be equal to the queue length, \
+                     or can be larger when segname_queue is full"
+                );
                 let kind = seg.kind(self);
                 match kind {
                     SegmentKind::Dot => {
                         *may_have_not_yet_resolved_dot_segments = true;
                     }
                     SegmentKind::DotDot => {
+                        if segname_queue.len() == level {
+                            segname_queue.pop();
+                        }
                         level = level.saturating_sub(1);
                         *may_have_not_yet_resolved_dot_segments = true;
-                        if let Some(dest) = segname_queue.get_mut(level) {
-                            *dest = None;
-                        }
                     }
                     SegmentKind::Normal => {
-                        if let Some(dest) = segname_queue.get_mut(level) {
-                            *dest = Some(seg.segment(self));
-                            *may_have_not_yet_resolved_dot_segments = false;
-                            resolved_end = seg.name_range.end;
-                            if level == 0 {
-                                first_segment_has_leading_slash = seg.has_leading_slash;
+                        // TODO: if-let-chains (RFC 2497) is stable since Rust 1.88.0.
+                        if segname_queue.len() == level {
+                            if let Ok(()) = segname_queue.try_push(seg.segment(self)) {
+                                *may_have_not_yet_resolved_dot_segments = false;
+                                resolved_end = seg.name_range.end;
+                                if level == 0 {
+                                    first_segment_has_leading_slash = seg.has_leading_slash;
+                                }
                             }
                         }
                         level += 1;
@@ -373,7 +474,7 @@ impl PathToNormalize<'_> {
         };
 
         // At this point, `segname_queue` has the prefix of the resolved path.
-        for segname in segname_queue.iter().flatten() {
+        for segname in segname_queue.iter() {
             PathToNormalize::emit_segment::<S, _>(
                 f,
                 only_a_slash_is_written,
