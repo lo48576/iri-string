@@ -354,35 +354,39 @@ mod issue_73 {
     use iri_string::percent_encode::decode::decode_whatwg_bytes;
 
     /// Checks the decoded bytes and string for each `(raw, decoded)` pair.
-    fn assert_decoded(cases: &[(&str, &str)]) {
-        for (raw, expected) in cases.iter().copied() {
-            let decoded = decode_whatwg_bytes(raw.as_bytes());
-            assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
-            assert_eq!(
-                decoded.into_string().as_deref(),
-                Ok(expected),
-                "raw={raw:?}"
-            );
-        }
+    fn assert_decoded(raw: &str, expected: &str) {
+        let decoded = decode_whatwg_bytes(raw.as_bytes());
+        assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
+        assert_eq!(
+            decoded.into_string().as_deref(),
+            Ok(expected),
+            "raw={raw:?}"
+        );
     }
 
     #[test]
     fn stray_percent_before_first_triplet() {
-        assert_decoded(&[
+        const CASES: &[(&str, &str)] = &[
             ("100% hello%20world", "100% hello world"),
             ("%%41", "%A"),
             ("a%zz%41", "a%zzA"),
             ("%4%41b", "%4Ab"),
-        ]);
+        ];
+        for &(raw, expected) in CASES {
+            assert_decoded(raw, expected);
+        }
     }
 
     #[test]
     fn stray_percent_after_first_triplet() {
-        assert_decoded(&[
+        const CASES: &[(&str, &str)] = &[
             ("%41%", "A%"),
             ("%41%zz", "A%zz"),
             ("%41%%42", "A%B"),
             ("%20100% off", " 100% off"),
-        ]);
+        ];
+        for &(raw, expected) in CASES {
+            assert_decoded(raw, expected);
+        }
     }
 }
