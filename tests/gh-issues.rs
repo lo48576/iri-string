@@ -349,19 +349,50 @@ mod issue_68 {
 /// fix(percent_encode): keep bytes around stray percents in WHATWG decoding
 ///
 /// <https://github.com/lo48576/iri-string/pull/73>
-#[cfg(feature = "alloc")]
 mod issue_73 {
-    use iri_string::percent_encode::decode::decode_whatwg_bytes;
+    use iri_string::percent_encode::decode::{decode_whatwg_bytes, DecodedFragment};
 
     /// Checks the decoded bytes and string for each `(raw, decoded)` pair.
     fn assert_decoded(raw: &str, expected: &str) {
         let decoded = decode_whatwg_bytes(raw.as_bytes());
-        assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
-        assert_eq!(
-            decoded.into_string().as_deref(),
-            Ok(expected),
-            "raw={raw:?}"
-        );
+
+        // Test the non-allocating iterator.
+        {
+            let mut expected_rest = expected.as_bytes();
+            for frag in decoded.bytes_fragments() {
+                let buf: [u8; 1];
+                let bytes = match frag {
+                    DecodedFragment::Direct(bytes) => bytes,
+                    DecodedFragment::DecodedByte(byte) => {
+                        buf = [byte];
+                        &buf[..]
+                    }
+                    DecodedFragment::StrayPercent => b"%",
+                };
+                expected_rest = match expected_rest.strip_prefix(bytes) {
+                    Some(rest) => rest,
+                    None => panic!(
+                        "`expected_rest` ({expected_rest:02x?}) is expected to start \
+                         with {bytes:02x?}: raw={raw:?}, expected={expected:?}"
+                    ),
+                };
+            }
+            assert!(
+                expected_rest.is_empty(),
+                "raw={raw:?}, expected={expected:?}"
+            );
+        }
+
+        // Test the allocating functions.
+        #[cfg(feature = "alloc")]
+        {
+            assert_eq!(decoded.into_bytes(), expected.as_bytes(), "raw={raw:?}");
+            assert_eq!(
+                decoded.into_string().as_deref(),
+                Ok(expected),
+                "raw={raw:?}"
+            );
+        }
     }
 
     #[test]
