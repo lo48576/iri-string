@@ -84,7 +84,6 @@ impl<'a> PercentDecodedWhatwgBytes<'a> {
     /// 1. the suffix after the decoded percent-encoded triplet.
     #[must_use]
     fn try_non_allocating_decode(&self) -> Option<(usize, u8, &'a [u8])> {
-        let mut len_before_pct;
         let mut rest = self.not_yet_decoded;
 
         while !rest.is_empty() {
@@ -93,19 +92,13 @@ impl<'a> PercentDecodedWhatwgBytes<'a> {
             #[cfg(not(feature = "memchr"))]
             let pct_pos = rest.iter().position(|&b| b == b'%')?;
 
-            // `pct_pos` is relative to `rest`, but the prefix length should be
-            // relative to the whole input, since `rest` may start after stray
-            // percent characters.
-            let after_pct;
-            (len_before_pct, after_pct) = (
-                self.not_yet_decoded.len() - rest.len() + pct_pos,
-                &rest[(pct_pos + 1)..],
-            );
+            let after_pct = &rest[(pct_pos + 1)..];
 
-            let decoded;
-            (decoded, rest) = strip_decode_xdigits2(after_pct);
+            let (decoded, after_triplet) = strip_decode_xdigits2(after_pct);
             if let Some(decoded) = decoded {
-                return Some((len_before_pct, decoded, rest));
+                // 1: length of a percent character.
+                let len_before_pct = self.not_yet_decoded.len() - after_pct.len() - 1;
+                return Some((len_before_pct, decoded, after_triplet));
             }
             rest = after_pct;
         }
