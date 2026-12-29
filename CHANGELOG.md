@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.17]
+
 * Fix password removal and replacement for userinfo without a password.
 * Fix WHATWG percent-decoding losing bytes around stray percent characters.
 * Use heap allocation on path normalization when possible to reduce time
@@ -1260,7 +1262,8 @@ Beleive rustdoc rather than this CHANGELOG.**
 
 Totally rewritten.
 
-[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.16...develop>
+[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.17...develop>
+[0.7.17]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.17>
 [0.7.16]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.16>
 [0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.15>
 [0.7.14]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.14>
