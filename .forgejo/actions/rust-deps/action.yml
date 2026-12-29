@@ -116,3 +116,11 @@ runs:
         key: "_1_rustdeps-${{ inputs.update-mode }}-${{ hashFiles('**/Cargo.toml') }}-${{ hashFiles('Cargo.lock') }}"
     - run: echo '::endgroup::'
       if: steps.cache-restore-rust-tools.outputs.cache-hit != 'true'
+
+    - run: |
+        if [ -d vendor/ ] ; then
+          echo '::group::Sizes of downloaded crates'
+          echo '[command]du --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse'
+          du --human-readable --max-depth=1 vendor/ | sort --human-numeric-sort --reverse
+          echo '##[endgroup]'
+        fi

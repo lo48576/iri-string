@@ -2,21 +2,59 @@
 
 ## [Unreleased]
 
-## [0.7.16]
+## [0.7.17]
 
-* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
-* Fix `RiString::replace_host*()` methods panicking in debug builds when
-  the IRI has a fragment
+* Fix password removal and replacement for userinfo without a password.
+* Fix WHATWG percent-decoding losing bytes around stray percent characters.
+* Use heap allocation on path normalization when possible to reduce time
+  complexity.
 
 ### Fixed
-* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port
+* Fix password removal and replacement for userinfo without a password.
+    + When the userinfo had no colon (such as `http://user@example.com/`),
+      `remove_password_inline()` removed the last character of the user
+      name (`http://use@example.com/`). This could also break the IRI (such
+      as `http://%41@example.com/` to `http://%4@example.com/`), or panic
+      when the last character was non-ASCII.
+    + `PasswordMasked::replace_password()` and `replace_password_with()`
+      inserted the replacement after the user name even though there was no
+      password (such as `http://user****@example.com/`).
+* Fix WHATWG percent-decoding losing bytes around stray percent characters.
+    + `percent_encode::decode::PercentDecodedWhatwgBytes::into_bytes()` and
+      `into_string()` dropped bytes between a stray `%` (not followed by two
+      hex digits) and the next percent-encoded triplet (such as decoding
+      `100% hello%20world` to `100% h world`).
+    + They also dropped a stray `%` after a percent-encoded triplet (such as
+      decoding `%41%` to `A`).
+
+### Changed (non-breaking)
+* Use heap allocation on path normalization when possible to reduce time
+  complexity.
+    + Previously, path normalization and resolution were using
+      non-heap-allocating algorithm even when `alloc` feature is enabled. This
+      caused path normalization and resolution to take quadratic time in worst
+      cases.
+    + Now the algorithm uses heap allocation when possible, so they are expected
+      to take linear time (as long as memory allocation succeeds).
+    + Note that the algorithm still handles allocation failure (including the
+      case `alloc` feature is disabled), so they don't fail when allocation
+      failed and are still available without `alloc` feature.
+
+## [0.7.16]
+
+* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port.
+* Fix `RiString::replace_host*()` methods panicking in debug builds when
+  the IRI has a fragment.
+
+### Fixed
+* Fix `is_normalized*()` methods returning `true` for IRIs with an empty port.
     + Normalization removes an empty port and its `:` delimiter (such as
       `http://example.com:/` to `http://example.com/`), but
       `is_normalized()`, `is_normalized_rfc3986()`, and
       `is_normalized_but_authorityless_relative_path_preserved()` returned
       `true` for such IRIs.
 * Fix `replace_host*()` methods of `RiString` panicking in debug builds when
-  the IRI has a fragment
+  the IRI has a fragment.
     + `RiString::{,try_}replace_host{,_reg_name}()` mistakenly checked the
       resulting string as an absolute IRI (which cannot have a fragment) via a
       debug assertion, so they always panicked in debug builds for IRIs with a
@@ -24,14 +62,14 @@
 
 ## [0.7.15]
 
-* Add a function to create a URI template from non-ASCII string
+* Add a function to create a URI template from non-ASCII string.
 * Fix panics and incorrect truncation on URI template expansion of non-ASCII
   values.
-* Fix loose validation of prefix modifiers in URI template strings
-* Fix URI template validation to reject invalid use of periods in variable names
+* Fix loose validation of prefix modifiers in URI template strings.
+* Fix URI template validation to reject invalid use of periods in variable names.
 
 ### Added
-* Add a function to create a URI template from non-ASCII string
+* Add a function to create a URI template from non-ASCII string.
     + `template::UriTemplateString::try_from_non_ascii()` creates a URI template
       string as `Cow<'_, UriTemplateStr>`. When it finds non-ASCII characters in
       the parameter, it percent-encodes them and returns heap-allocated string.
@@ -46,10 +84,10 @@
     + A prefix modifier in reserved and fragment expansions (such as
       `{+var:3}`) kept too many characters after a percent-encoded triplet.
     + See [issue #63](https://github.com/lo48576/iri-string/issues/63).
-* Fix loose validation of prefix modifiers in URI template strings
+* Fix loose validation of prefix modifiers in URI template strings.
     + Previously, 5-digits max-len (such as `{var:99999}`) and max-len starting
       with `0` (such as `{var:01}`) were wrongly accepted.
-* Fix URI template validation to reject invalid use of periods in variable names
+* Fix URI template validation to reject invalid use of periods in variable names.
     + Previously, contiguous periods in a variable names (such as `{x..y}`) and
       variable names starting or ending with a periond (such as `{.x}` and
       `{x.}`) were wrongly accepted.
@@ -1224,8 +1262,9 @@ Beleive rustdoc rather than this CHANGELOG.**
 
 Totally rewritten.
 
-[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.16...develop>
-[0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.16>
+[Unreleased]: <https://github.com/lo48576/iri-string/compare/v0.7.17...develop>
+[0.7.17]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.17>
+[0.7.16]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.16>
 [0.7.15]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.15>
 [0.7.14]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.14>
 [0.7.13]: <https://github.com/lo48576/iri-string/releases/tag/v0.7.13>
