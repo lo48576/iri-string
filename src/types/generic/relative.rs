@@ -11,6 +11,7 @@ use crate::normalize::Normalized;
 use crate::parser::trusted as trusted_parser;
 #[cfg(feature = "alloc")]
 use crate::raw;
+use crate::redact_userinfo::{Redacted, Redaction};
 use crate::resolve::FixedBaseResolver;
 use crate::spec::Spec;
 #[cfg(feature = "alloc")]
@@ -167,6 +168,47 @@ impl<S: Spec> RiRelativeStr<S> {
     #[must_use]
     pub fn mask_password(&self) -> PasswordMasked<'_, Self> {
         PasswordMasked::new(self)
+    }
+
+    /// Returns the redacted IRI.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// # #[cfg(feature = "alloc")] {
+    /// use iri_string::format::ToDedicatedString;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriRelativeStr;
+    ///
+    /// let iri = IriRelativeStr::new("//user:password@example.com/path?query")?;
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::NoRedaction).to_dedicated_string(),
+    ///     "//user:password@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordContent).to_dedicated_string(),
+    ///     "//user:@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordPresence).to_dedicated_string(),
+    ///     "//user@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoContent).to_dedicated_string(),
+    ///     "//@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoPresence).to_dedicated_string(),
+    ///     "//example.com/path?query"
+    /// );
+    /// # }
+    /// # Ok::<_, Error>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn redact_userinfo(&self, redaction: Redaction) -> Redacted<'_, Self> {
+        Redacted::new(self, redaction)
     }
 }
 
@@ -578,6 +620,63 @@ impl<S: Spec> RiRelativeString<S> {
                 Ok(()),
                 "the IRI must be valid after the password component \
                  is replaced with the empty password"
+            );
+        }
+    }
+
+    /// Redacts the IRI inline.
+    ///
+    /// About redaction, see [`RiRelativeStr::redact_userinfo`] method.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriRelativeString;
+    ///
+    /// let iri = IriRelativeString::try_from("//user:password@example.com/path?query")?;
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::NoRedaction);
+    ///     assert_eq!(iri, "//user:password@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordContent);
+    ///     assert_eq!(iri, "//user:@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordPresence);
+    ///     assert_eq!(iri, "//user@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoContent);
+    ///     assert_eq!(iri, "//@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri;
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoPresence);
+    ///     assert_eq!(iri, "//example.com/path?query");
+    /// }
+    /// # Ok::<_, Error>(())
+    /// ```
+    pub fn redact_userinfo_inline(&mut self, redaction: Redaction) {
+        let omission_range = match Redacted::new(self.as_slice(), redaction).range_to_omit() {
+            Some(v) => v,
+            None => return,
+        };
+        // SAFETY: the IRI must still be valid after the redaction. This is a
+        // guarantee by `Redacted::range_to_omit()`.
+        unsafe {
+            let buf = self.as_inner_mut();
+            buf.drain(omission_range);
+            debug_assert_eq!(
+                Self::validate(buf),
+                Ok(()),
+                "the IRI must be valid after the redaction"
             );
         }
     }

@@ -307,6 +307,8 @@ mod issue_67 {
 mod issue_68 {
     use super::*;
 
+    #[cfg(feature = "alloc")]
+    use iri_string::redact_userinfo::Redaction;
     use iri_string::types::IriReferenceStr;
     #[cfg(feature = "alloc")]
     use iri_string::types::IriReferenceString;
@@ -335,13 +337,24 @@ mod issue_68 {
     #[test]
     fn remove_absent_password_inline() {
         for iri in ABSENT_PASSWORD.iter().copied() {
-            let mut s = IriReferenceString::try_from(iri).expect("should be valid IRI reference");
-            s.remove_password_inline();
-            assert_eq!(s, iri);
-
-            let mut s = IriReferenceString::try_from(iri).expect("should be valid IRI reference");
-            s.remove_nonempty_password_inline();
-            assert_eq!(s, iri);
+            {
+                let mut s =
+                    IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+                s.remove_password_inline();
+                assert_eq!(s, iri);
+            }
+            {
+                let mut s =
+                    IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+                s.remove_nonempty_password_inline();
+                assert_eq!(s, iri);
+            }
+            {
+                let mut s =
+                    IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+                s.redact_userinfo_inline(Redaction::PasswordContent);
+                assert_eq!(s, iri);
+            }
         }
     }
 }

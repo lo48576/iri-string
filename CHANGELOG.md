@@ -1,6 +1,27 @@
 # Change Log
 
 ## [Unreleased]
+* Support userinfo redaction.
+
+### Added
+* Support userinfo redaction.
+    + `{BorrowedIri}::redact_userinfo()` returns `Redacted<'_, {BorrowedIri}>`
+      object, which redacts the specified information when being written or
+      converted into a string.
+    + `{OwnedIri}::redact_userinfo_inline()` removes the specified information
+      by modifying the string inline.
+    + List of added items:
+        + `redact_userinfo` module
+        + `redact_userinfo::Redacted<'_, S>` type
+        + `redact_userinfo::Redaction` type
+        + `types::generic::RiAbsoluteStr::redact_userinfo()`
+        + `types::generic::RiReferenceStr::redact_userinfo()`
+        + `types::generic::RiRelativeStr::redact_userinfo()`
+        + `types::generic::RiStr::redact_userinfo()`
+        + `types::generic::RiAbsoluteString::redact_userinfo_inline()`
+        + `types::generic::RiReferenceString::redact_userinfo_inline()`
+        + `types::generic::RiRelativeString::redact_userinfo_inline()`
+        + `types::generic::RiString::redact_userinfo_inline()`
 
 ## [0.7.17]
 

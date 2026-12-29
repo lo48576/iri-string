@@ -9,6 +9,7 @@ use crate::mask_password::password_range_to_hide;
 use crate::mask_password::PasswordMasked;
 use crate::normalize::{Error, NormalizationInput, Normalized, NormalizednessCheckMode};
 use crate::parser::trusted as trusted_parser;
+use crate::redact_userinfo::{Redacted, Redaction};
 use crate::spec::Spec;
 use crate::types::{RiQueryStr, RiReferenceStr, RiStr};
 #[cfg(feature = "alloc")]
@@ -437,6 +438,47 @@ impl<S: Spec> RiAbsoluteStr<S> {
     pub fn mask_password(&self) -> PasswordMasked<'_, Self> {
         PasswordMasked::new(self)
     }
+
+    /// Returns the redacted IRI.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// # #[cfg(feature = "alloc")] {
+    /// use iri_string::format::ToDedicatedString;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriAbsoluteStr;
+    ///
+    /// let iri = IriAbsoluteStr::new("http://user:password@example.com/path?query")?;
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::NoRedaction).to_dedicated_string(),
+    ///     "http://user:password@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordContent).to_dedicated_string(),
+    ///     "http://user:@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordPresence).to_dedicated_string(),
+    ///     "http://user@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoContent).to_dedicated_string(),
+    ///     "http://@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoPresence).to_dedicated_string(),
+    ///     "http://example.com/path?query"
+    /// );
+    /// # }
+    /// # Ok::<_, Error>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn redact_userinfo(&self, redaction: Redaction) -> Redacted<'_, Self> {
+        Redacted::new(self, redaction)
+    }
 }
 
 /// Components getters.
@@ -718,6 +760,63 @@ impl<S: Spec> RiAbsoluteString<S> {
                 Self::validate(buf),
                 Ok(()),
                 "the IRI must be valid after the password component is removed"
+            );
+        }
+    }
+
+    /// Redacts the IRI inline.
+    ///
+    /// About redaction, see [`RiAbsoluteStr::redact_userinfo`] method.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriAbsoluteString;
+    ///
+    /// let iri = IriAbsoluteString::try_from("http://user:password@example.com/path?query")?;
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::NoRedaction);
+    ///     assert_eq!(iri, "http://user:password@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordContent);
+    ///     assert_eq!(iri, "http://user:@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordPresence);
+    ///     assert_eq!(iri, "http://user@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoContent);
+    ///     assert_eq!(iri, "http://@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri;
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoPresence);
+    ///     assert_eq!(iri, "http://example.com/path?query");
+    /// }
+    /// # Ok::<_, Error>(())
+    /// ```
+    pub fn redact_userinfo_inline(&mut self, redaction: Redaction) {
+        let omission_range = match Redacted::new(self.as_slice(), redaction).range_to_omit() {
+            Some(v) => v,
+            None => return,
+        };
+        // SAFETY: the IRI must still be valid after the redaction. This is a
+        // guarantee by `Redacted::range_to_omit()`.
+        unsafe {
+            let buf = self.as_inner_mut();
+            buf.drain(omission_range);
+            debug_assert_eq!(
+                Self::validate(buf),
+                Ok(()),
+                "the IRI must be valid after the redaction"
             );
         }
     }
