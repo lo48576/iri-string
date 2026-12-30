@@ -14,27 +14,6 @@ use crate::types::{RiAbsoluteStr, RiReferenceStr, RiRelativeStr, RiStr};
 #[cfg(feature = "alloc")]
 use crate::types::{RiAbsoluteString, RiReferenceString, RiRelativeString, RiString};
 
-/// Writes the URI with the password part replaced.
-fn write_with_masked_password<D>(
-    f: &mut fmt::Formatter<'_>,
-    s: &str,
-    pw_range: Range<usize>,
-    alt: &D,
-) -> fmt::Result
-where
-    D: ?Sized + fmt::Display,
-{
-    debug_assert!(
-        s.len() >= pw_range.end,
-        "password range must be inside the IRI"
-    );
-
-    f.write_str(&s[..pw_range.start])?;
-    alt.fmt(f)?;
-    f.write_str(&s[pw_range.end..])?;
-    Ok(())
-}
-
 /// A wrapper of an IRI string that masks the non-empty password when `Display`ed.
 ///
 /// This is a retrun type of `mask_password` method of IRI string types (such as
@@ -240,7 +219,10 @@ macro_rules! impl_replace {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match &self.password {
                     Some((pw_range, alt)) => {
-                        write_with_masked_password(f, self.iri_ref.as_str(), pw_range.clone(), alt)
+                        let s = self.iri_ref.as_str();
+                        f.write_str(&s[..pw_range.start])?;
+                        alt.fmt(f)?;
+                        f.write_str(&s[pw_range.end..])
                     }
                     None => self.iri_ref.fmt(f),
                 }
