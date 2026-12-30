@@ -346,6 +346,8 @@ mod issue_68 {
             {
                 let mut s =
                     IriReferenceString::try_from(iri).expect("should be valid IRI reference");
+                // TODO: `expect` attribute is stable since Rust 1.81.0.
+                #[allow(deprecated)]
                 s.remove_nonempty_password_inline();
                 assert_eq!(s, iri);
             }

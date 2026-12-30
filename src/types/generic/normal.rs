@@ -982,6 +982,11 @@ impl<S: Spec> RiString<S> {
     /// # }
     /// # Ok::<_, Error>(())
     /// ```
+    // Deprecation reason: unclear name and weak redaction.
+    #[deprecated(
+        since = "0.7.18",
+        note = "use `.redact_userinfo_inline(Redaction::PasswordContent)` instead"
+    )]
     #[inline]
     pub fn remove_nonempty_password_inline(&mut self) {
         self.redact_userinfo_inline(Redaction::PasswordContent);

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 * Support userinfo redaction.
+* Deprecate `{OwnedIri}::remove_nonempty_password_inline()` in favor of
+  `{OwnedIri}::redact_userinfo_inline()`.
 
 ### Added
 * Support userinfo redaction.
@@ -22,6 +24,17 @@
         + `types::generic::RiReferenceString::redact_userinfo_inline()`
         + `types::generic::RiRelativeString::redact_userinfo_inline()`
         + `types::generic::RiString::redact_userinfo_inline()`
+
+### Changed (non-breaking)
+* Deprecate `{OwnedIri}::remove_nonempty_password_inline()` in favor of
+  `{OwnedIri}::redact_userinfo_inline()`.
+    + The method leaks the presence of the password part, but the name
+      `remove_nonempty_password_inline()` is unclear and does not indicate the
+      implication enough.
+    + `{owned_iri}.redact_userinfo_inline(Redaction::PasswordContent)` (where
+      `Redaction` is from `redact_userinfo` module) does the same redaction with
+      much more clarity, so use this instead if you want to keep the presence of
+      the password.
 
 ## [0.7.17]
 
