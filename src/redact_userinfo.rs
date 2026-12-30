@@ -196,3 +196,189 @@ impl_redacted!(RiReferenceStr, RiReferenceString);
 impl_redacted!(RiStr, RiString);
 impl_redacted!(RiAbsoluteStr, RiAbsoluteString);
 impl_redacted!(RiRelativeStr, RiRelativeString);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use core::fmt;
+
+    use crate::format::{eq_str_display, write_to_slice};
+    use crate::types::{IriAbsoluteStr, IriReferenceStr, IriRelativeStr, IriStr};
+
+    const BUF_CAPACITY: usize = 128;
+
+    /// Userinfo values to test.
+    ///
+    /// `Option<(user, Option<password>)>`
+    const USERINFO_CASES: &[Option<(&str, Option<&str>)>] = &[
+        None,
+        Some(("", None)),
+        Some(("user", None)),
+        Some(("", Some("password"))),
+        Some(("user", Some("password"))),
+        Some(("colon%3Aat%4auser", None)),
+        Some(("", Some("colon%3Aat%4apassword"))),
+        Some(("colon%3Aat%4auser", Some("colon%3Aat%4apassword"))),
+    ];
+
+    /// String to be used after the authority.
+    const AFTER_AUTHORITY: &str = "example.com:80/foo:bar@baz/qux";
+    /// Combinations of strings to be used before the "//" and after the authority.
+    const PREFIX_SUFFIX: &[(&str, &str)] = &[
+        ("", ""),
+        ("", AFTER_AUTHORITY),
+        ("http:", ""),
+        ("http:", AFTER_AUTHORITY),
+    ];
+    /// Possible redaction levels.
+    const REDACTION_LEVELS: &[Redaction] = &[
+        Redaction::NoRedaction,
+        Redaction::PasswordContent,
+        Redaction::PasswordPresence,
+        Redaction::UserinfoContent,
+        Redaction::UserinfoPresence,
+    ];
+
+    #[derive(Debug, Clone, Copy)]
+    struct DisplayIriParts<'a> {
+        prefix: &'a str,
+        userinfo: Option<(&'a str, Option<&'a str>)>,
+        suffix: &'a str,
+    }
+    impl fmt::Display for DisplayIriParts<'_> {
+        /// Writes `{prefix}//{userinfo}{suffix}`.
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.prefix)?;
+            f.write_str("//")?;
+            if let Some((user, password)) = self.userinfo {
+                f.write_str(user)?;
+                if let Some(password) = password {
+                    f.write_char(':')?;
+                    f.write_str(password)?;
+                }
+                f.write_char('@')?;
+            }
+            f.write_str(self.suffix)
+        }
+    }
+
+    macro_rules! define_test_composed_and_redacted {
+        ($name:ident, $ty_slice:ident) => {
+            fn $name(parts: DisplayIriParts<'_>, redaction: Redaction) {
+                let mut buf_iri = [0u8; BUF_CAPACITY];
+                let mut buf_compose = [0u8; BUF_CAPACITY];
+
+                let iri = write_to_slice(&mut buf_iri[..], &parts)
+                    .expect("`BUF_CAPACITY` should be large enough for various IRIs");
+                let iri: &$ty_slice =
+                    <$ty_slice>::new(&iri[..]).expect("the composed IRI should be valid");
+
+                // Implementation to test.
+                let redacted = iri.redact_userinfo(redaction);
+                // Expected value.
+                let composed: &str = {
+                    let redacted_userinfo =
+                        parts.userinfo.and_then(|(user, password)| match redaction {
+                            Redaction::NoRedaction => Some((user, password)),
+                            Redaction::PasswordContent => Some((user, password.map(|_| ""))),
+                            Redaction::PasswordPresence => Some((user, None)),
+                            Redaction::UserinfoContent => Some(("", None)),
+                            Redaction::UserinfoPresence => None,
+                        });
+                    let redacted_parts = DisplayIriParts {
+                        userinfo: redacted_userinfo,
+                        ..parts
+                    };
+                    write_to_slice(&mut buf_compose[..], &redacted_parts)
+                        .expect("`BUF_CAPACITY` should be large enough for various IRIs")
+                };
+
+                assert!(
+                    eq_str_display(composed, &redacted),
+                    "parts={parts:?}, composed={composed:?}, redacted={redacted}"
+                );
+            }
+        };
+    }
+    define_test_composed_and_redacted!(test_composed_and_redacted_reference, IriReferenceStr);
+    define_test_composed_and_redacted!(test_composed_and_redacted_normal, IriStr);
+    define_test_composed_and_redacted!(test_composed_and_redacted_absolute, IriAbsoluteStr);
+    define_test_composed_and_redacted!(test_composed_and_redacted_relative, IriRelativeStr);
+
+    #[test]
+    fn iri_reference() {
+        for (prefix, suffix) in PREFIX_SUFFIX {
+            for &userinfo in USERINFO_CASES {
+                let parts = DisplayIriParts {
+                    prefix,
+                    userinfo,
+                    suffix,
+                };
+                for &redaction in REDACTION_LEVELS {
+                    test_composed_and_redacted_reference(parts, redaction);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn iri_normal() {
+        for (prefix, suffix) in PREFIX_SUFFIX {
+            if prefix.is_empty() {
+                // Not applicable for an (absolute) IRI.
+                continue;
+            }
+            for &userinfo in USERINFO_CASES {
+                let parts = DisplayIriParts {
+                    prefix,
+                    userinfo,
+                    suffix,
+                };
+                for &redaction in REDACTION_LEVELS {
+                    test_composed_and_redacted_normal(parts, redaction);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn iri_absolute() {
+        for (prefix, suffix) in PREFIX_SUFFIX {
+            if prefix.is_empty() {
+                // Not applicable for an absolute IRI.
+                continue;
+            }
+            for &userinfo in USERINFO_CASES {
+                let parts = DisplayIriParts {
+                    prefix,
+                    userinfo,
+                    suffix,
+                };
+                for &redaction in REDACTION_LEVELS {
+                    test_composed_and_redacted_absolute(parts, redaction);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn iri_relative() {
+        for (prefix, suffix) in PREFIX_SUFFIX {
+            if !prefix.is_empty() {
+                // Not applicable for a relative IRI.
+                continue;
+            }
+            for &userinfo in USERINFO_CASES {
+                let parts = DisplayIriParts {
+                    prefix,
+                    userinfo,
+                    suffix,
+                };
+                for &redaction in REDACTION_LEVELS {
+                    test_composed_and_redacted_relative(parts, redaction);
+                }
+            }
+        }
+    }
+}
