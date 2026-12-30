@@ -3,42 +3,16 @@
 use core::fmt::{self, Write as _};
 use core::ops::Range;
 
-#[cfg(all(feature = "alloc", not(feature = "std")))]
-use alloc::borrow::ToOwned;
 #[cfg(feature = "alloc")]
 use alloc::collections::TryReserveError;
-#[cfg(all(feature = "alloc", not(feature = "std")))]
-use alloc::string::String;
 
-use crate::components::AuthorityComponents;
 #[cfg(feature = "alloc")]
 use crate::format::ToDedicatedString;
+use crate::redact_userinfo::{Redacted, Redaction};
 use crate::spec::Spec;
 use crate::types::{RiAbsoluteStr, RiReferenceStr, RiRelativeStr, RiStr};
 #[cfg(feature = "alloc")]
 use crate::types::{RiAbsoluteString, RiReferenceString, RiRelativeString, RiString};
-
-/// Returns the range of the password to hide.
-pub(crate) fn password_range_to_hide<S: Spec>(iri: &RiReferenceStr<S>) -> Option<Range<usize>> {
-    /// Spec-agnostic internal implementation of `password_range_to_hide`.
-    fn inner(iri: &str, userinfo: &str) -> Option<Range<usize>> {
-        // Userinfo without a colon has no password.
-        let user_len = userinfo.find(':')?;
-        // Length (including `//`) before the `authority` compontent.
-        // 2: `"//".len()`.
-        let authority_start = 2 + iri
-            .find("//")
-            .expect("`authority` component must be prefixed with `//`");
-        let end = authority_start + userinfo.len();
-        // 1: Length of a colon after the user.
-        let start = authority_start + user_len + 1;
-        Some(start..end)
-    }
-
-    let authority_components = AuthorityComponents::from_iri(iri)?;
-    let userinfo = authority_components.userinfo()?;
-    inner(iri.as_str(), userinfo)
-}
 
 /// Writes the URI with the password part replaced.
 fn write_with_masked_password<D>(
@@ -59,11 +33,6 @@ where
     alt.fmt(f)?;
     f.write_str(&s[pw_range.end..])?;
     Ok(())
-}
-
-/// Writes an IRI with the password part trimmed.
-fn write_trim_password(f: &mut fmt::Formatter<'_>, s: &str, pw_range: Range<usize>) -> fmt::Result {
-    write_with_masked_password(f, s, pw_range, "")
 }
 
 /// A wrapper of an IRI string that masks the non-empty password when `Display`ed.
@@ -110,6 +79,13 @@ impl<'a, T: ?Sized> PasswordMasked<'a, T> {
 macro_rules! impl_mask {
     ($borrowed:ident, $owned:ident) => {
         impl<'a, S: Spec> PasswordMasked<'a, $borrowed<S>> {
+            /// Returns the `Redacted<'_, _>` object.
+            #[inline]
+            #[must_use]
+            fn to_redacted(&self) -> Redacted<'a, $borrowed<S>> {
+                Redacted::new(self.iri_ref, Redaction::PasswordContent)
+            }
+
             /// Replaces the password with the given arbitrary content.
             ///
             /// Note that the result might be invalid as an IRI since arbitrary string
@@ -182,19 +158,16 @@ macro_rules! impl_mask {
         }
 
         impl<S: Spec> fmt::Display for PasswordMasked<'_, $borrowed<S>> {
+            #[inline]
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                match password_range_to_hide(self.iri_ref.as_ref()) {
-                    Some(pw_range) => write_trim_password(f, self.iri_ref.as_str(), pw_range),
-                    None => self.iri_ref.fmt(f),
-                }
+                self.to_redacted().fmt(f)
             }
         }
 
         impl<S: Spec> fmt::Debug for PasswordMasked<'_, $borrowed<S>> {
+            #[inline]
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_char('<')?;
-                fmt::Display::fmt(self, f)?;
-                f.write_char('>')
+                self.to_redacted().fmt(f)
             }
         }
 
@@ -203,24 +176,7 @@ macro_rules! impl_mask {
             type Target = $owned<S>;
 
             fn try_to_dedicated_string(&self) -> Result<Self::Target, TryReserveError> {
-                let pw_range = match password_range_to_hide(self.iri_ref.as_ref()) {
-                    Some(pw_range) => pw_range,
-                    None => return Ok(self.iri_ref.to_owned()),
-                };
-                let mut s = String::new();
-                let iri_ref = self.iri_ref.as_str();
-                s.try_reserve(iri_ref.len() - (pw_range.end - pw_range.start))?;
-                s.push_str(&iri_ref[..pw_range.start]);
-                s.push_str(&iri_ref[pw_range.end..]);
-                // SAFETY: IRI remains valid and the type does not change if
-                // the password is being trimmed.
-                let iri = unsafe {
-                    <$owned<S>>::new_unchecked_justified(
-                        s,
-                        "the IRI string and its type remains valid without password",
-                    )
-                };
-                Ok(iri)
+                self.to_redacted().try_to_dedicated_string()
             }
         }
     };
@@ -270,7 +226,8 @@ where
         F: FnOnce(&str) -> D,
     {
         let iri_ref_asref = iri_ref.as_ref();
-        let password = password_range_to_hide(iri_ref_asref)
+        let password = Redaction::PasswordContent
+            .range_to_omit(iri_ref_asref)
             .map(move |pw_range| (pw_range.clone(), replace(&iri_ref_asref.as_str()[pw_range])));
         Self { iri_ref, password }
     }

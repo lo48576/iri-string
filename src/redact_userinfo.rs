@@ -52,7 +52,7 @@ impl Redaction {
     /// This method guarantees that the IRI remains valid and also has the same
     /// type after the returned range is removed.
     #[must_use]
-    fn range_to_omit<S: Spec>(self, iri: &RiReferenceStr<S>) -> Option<Range<usize>> {
+    pub(crate) fn range_to_omit<S: Spec>(self, iri: &RiReferenceStr<S>) -> Option<Range<usize>> {
         /// Returns the range to omit including the delimiter.
         ///
         /// Spec-agnostic internal implementation.

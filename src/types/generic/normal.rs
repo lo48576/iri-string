@@ -6,8 +6,6 @@ use alloc::collections::TryReserveError;
 use alloc::string::String;
 
 use crate::components::AuthorityComponents;
-#[cfg(feature = "alloc")]
-use crate::mask_password::password_range_to_hide;
 use crate::mask_password::PasswordMasked;
 use crate::normalize::{Error, NormalizationInput, Normalized, NormalizednessCheckMode};
 use crate::parser::trusted as trusted_parser;
@@ -938,23 +936,9 @@ impl<S: Spec> RiString<S> {
     /// # }
     /// # Ok::<_, Error>(())
     /// ```
+    #[inline]
     pub fn remove_password_inline(&mut self) {
-        let pw_range = match password_range_to_hide(self.as_slice().as_ref()) {
-            Some(v) => v,
-            None => return,
-        };
-        let separator_colon = pw_range.start - 1;
-        // SAFETY: the IRI must still be valid after the password component and
-        // the leading separator colon is removed.
-        unsafe {
-            let buf = self.as_inner_mut();
-            buf.drain(separator_colon..pw_range.end);
-            debug_assert_eq!(
-                Self::validate(buf),
-                Ok(()),
-                "the IRI must be valid after the password component is removed"
-            );
-        }
+        self.redact_userinfo_inline(Redaction::PasswordPresence);
     }
 
     /// Replaces the non-empty password in `self` to the empty password.
@@ -988,27 +972,9 @@ impl<S: Spec> RiString<S> {
     /// # }
     /// # Ok::<_, Error>(())
     /// ```
+    #[inline]
     pub fn remove_nonempty_password_inline(&mut self) {
-        let pw_range = match password_range_to_hide(self.as_slice().as_ref()) {
-            Some(v) if !v.is_empty() => v,
-            _ => return,
-        };
-        debug_assert_eq!(
-            self.as_str().as_bytes().get(pw_range.start - 1).copied(),
-            Some(b':'),
-            "the password component must be prefixed with a separator colon"
-        );
-        // SAFETY: the IRI must still be valid if the password is replaced with
-        // empty string.
-        unsafe {
-            let buf = self.as_inner_mut();
-            buf.drain(pw_range);
-            debug_assert_eq!(
-                Self::validate(buf),
-                Ok(()),
-                "the IRI must be valid after the password component is removed"
-            );
-        }
+        self.redact_userinfo_inline(Redaction::PasswordContent);
     }
 
     /// Redacts the IRI inline.
