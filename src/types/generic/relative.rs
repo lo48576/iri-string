@@ -143,6 +143,10 @@ impl<S: Spec> RiRelativeStr<S> {
 
     /// Returns the proxy to the IRI with password masking feature.
     ///
+    /// If you just need to remove the sensitive part in userinfo (such as
+    /// user and/or password), consider using
+    /// [`redact_userinfo`][`Self::redact_userinfo`] method.
+    ///
     /// # Examples
     ///
     /// ```
@@ -521,6 +525,9 @@ impl<S: Spec> RiRelativeString<S> {
 
     /// Removes the password completely (including separator colon) from `self` even if it is empty.
     ///
+    /// This is a convenience function for
+    /// <code>self.redact_userinfo_inline([Redaction::PasswordPresence])</code>.
+    ///
     /// # Examples
     ///
     /// ```
@@ -556,6 +563,9 @@ impl<S: Spec> RiRelativeString<S> {
     /// Replaces the non-empty password in `self` to the empty password.
     ///
     /// This leaves the separator colon if the password part was available.
+    ///
+    /// This is a convenience function for
+    /// <code>self.redact_userinfo_inline([Redaction::PasswordContent])</code>.
     ///
     /// # Examples
     ///
