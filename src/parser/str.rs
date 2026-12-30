@@ -44,6 +44,22 @@ pub(crate) fn prior_byte2(haystack: &[u8], needle1: u8, needle2: u8) -> Option<u
     memchr::memchr2(needle1, needle2, haystack).map(|pos| haystack[pos])
 }
 
+/// (Possibly) faster version of `haystack.find(needle)` when `needle` is an ASCII character.
+#[cfg(not(feature = "memchr"))]
+#[inline]
+#[must_use]
+pub(crate) fn find(haystack: &[u8], needle: u8) -> Option<usize> {
+    find_byte(haystack, [needle])
+}
+
+/// (Possibly) faster version of `haystack.find(needle)` when `needle` is an ASCII character.
+#[cfg(feature = "memchr")]
+#[inline]
+#[must_use]
+pub(crate) fn find(haystack: &[u8], needle: u8) -> Option<usize> {
+    memchr::memchr(needle, haystack)
+}
+
 /// (Possibly) faster version of `haystack.rfind(needle)` when `needle` is an ASCII character.
 #[cfg(not(feature = "memchr"))]
 #[inline]

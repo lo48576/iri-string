@@ -6,13 +6,12 @@ use alloc::collections::TryReserveError;
 use alloc::string::String;
 
 use crate::components::AuthorityComponents;
-#[cfg(feature = "alloc")]
-use crate::mask_password::password_range_to_hide;
 use crate::mask_password::PasswordMasked;
 use crate::normalize::Normalized;
 use crate::parser::trusted as trusted_parser;
 #[cfg(feature = "alloc")]
 use crate::raw;
+use crate::redact_userinfo::{Redacted, Redaction};
 use crate::resolve::FixedBaseResolver;
 use crate::spec::Spec;
 use crate::types::{RiAbsoluteStr, RiFragmentStr, RiQueryStr, RiRelativeStr, RiStr};
@@ -194,6 +193,10 @@ impl<S: Spec> RiReferenceStr<S> {
 
     /// Returns the proxy to the IRI with password masking feature.
     ///
+    /// If you just need to remove the sensitive part in userinfo (such as
+    /// user and/or password), consider using
+    /// [`redact_userinfo`][`Self::redact_userinfo`] method.
+    ///
     /// # Examples
     ///
     /// ```
@@ -217,6 +220,47 @@ impl<S: Spec> RiReferenceStr<S> {
     #[must_use]
     pub fn mask_password(&self) -> PasswordMasked<'_, Self> {
         PasswordMasked::new(self)
+    }
+
+    /// Returns the redacted IRI.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// # #[cfg(feature = "alloc")] {
+    /// use iri_string::format::ToDedicatedString;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriReferenceStr;
+    ///
+    /// let iri = IriReferenceStr::new("http://user:password@example.com/path?query")?;
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::NoRedaction).to_dedicated_string(),
+    ///     "http://user:password@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordContent).to_dedicated_string(),
+    ///     "http://user:@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::PasswordPresence).to_dedicated_string(),
+    ///     "http://user@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoContent).to_dedicated_string(),
+    ///     "http://@example.com/path?query"
+    /// );
+    /// assert_eq!(
+    ///     iri.redact_userinfo(Redaction::UserinfoPresence).to_dedicated_string(),
+    ///     "http://example.com/path?query"
+    /// );
+    /// # }
+    /// # Ok::<_, Error>(())
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn redact_userinfo(&self, redaction: Redaction) -> Redacted<'_, Self> {
+        Redacted::new(self, redaction)
     }
 }
 
@@ -634,6 +678,9 @@ impl<S: Spec> RiReferenceString<S> {
 
     /// Removes the password completely (including separator colon) from `self` even if it is empty.
     ///
+    /// This is a convenience function for
+    /// <code>self.redact_userinfo_inline([Redaction::PasswordPresence])</code>.
+    ///
     /// # Examples
     ///
     /// ```
@@ -661,28 +708,17 @@ impl<S: Spec> RiReferenceString<S> {
     /// # }
     /// # Ok::<_, Error>(())
     /// ```
+    #[inline]
     pub fn remove_password_inline(&mut self) {
-        let pw_range = match password_range_to_hide(self.as_slice()) {
-            Some(v) => v,
-            None => return,
-        };
-        let separator_colon = pw_range.start - 1;
-        // SAFETY: the IRI must be valid after the password component and
-        // the leading separator colon is removed.
-        unsafe {
-            let buf = self.as_inner_mut();
-            buf.drain(separator_colon..pw_range.end);
-            debug_assert_eq!(
-                Self::validate(buf),
-                Ok(()),
-                "the IRI must be valid after the password component is removed"
-            );
-        }
+        self.redact_userinfo_inline(Redaction::PasswordPresence);
     }
 
     /// Replaces the non-empty password in `self` to the empty password.
     ///
     /// This leaves the separator colon if the password part was available.
+    ///
+    /// This is a convenience function for
+    /// <code>self.redact_userinfo_inline([Redaction::PasswordContent])</code>.
     ///
     /// # Examples
     ///
@@ -711,26 +747,64 @@ impl<S: Spec> RiReferenceString<S> {
     /// # }
     /// # Ok::<_, Error>(())
     /// ```
+    #[inline]
     pub fn remove_nonempty_password_inline(&mut self) {
-        let pw_range = match password_range_to_hide(self.as_slice()) {
-            Some(v) if !v.is_empty() => v,
-            _ => return,
+        self.redact_userinfo_inline(Redaction::PasswordContent);
+    }
+
+    /// Redacts the IRI inline.
+    ///
+    /// About redaction, see [`RiReferenceStr::redact_userinfo`] method.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use iri_string::validate::Error;
+    /// use iri_string::redact_userinfo::Redaction;
+    /// use iri_string::types::IriReferenceString;
+    ///
+    /// let iri = IriReferenceString::try_from("http://user:password@example.com/path?query")?;
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::NoRedaction);
+    ///     assert_eq!(iri, "http://user:password@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordContent);
+    ///     assert_eq!(iri, "http://user:@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::PasswordPresence);
+    ///     assert_eq!(iri, "http://user@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri.clone();
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoContent);
+    ///     assert_eq!(iri, "http://@example.com/path?query");
+    /// }
+    /// {
+    ///     let mut iri = iri;
+    ///     iri.redact_userinfo_inline(Redaction::UserinfoPresence);
+    ///     assert_eq!(iri, "http://example.com/path?query");
+    /// }
+    /// # Ok::<_, Error>(())
+    /// ```
+    pub fn redact_userinfo_inline(&mut self, redaction: Redaction) {
+        let omission_range = match Redacted::new(self.as_slice(), redaction).range_to_omit() {
+            Some(v) => v,
+            None => return,
         };
-        debug_assert_eq!(
-            self.as_str().as_bytes().get(pw_range.start - 1).copied(),
-            Some(b':'),
-            "the password component must be prefixed with a separator colon"
-        );
-        // SAFETY: the IRI must be valid after the password component is
-        // replaced with the empty password.
+        // SAFETY: the IRI must still be valid after the redaction. This is a
+        // guarantee by `Redacted::range_to_omit()`.
         unsafe {
             let buf = self.as_inner_mut();
-            buf.drain(pw_range);
+            buf.drain(omission_range);
             debug_assert_eq!(
                 Self::validate(buf),
                 Ok(()),
-                "the IRI must be valid after the password component \
-                 is replaced with the empty password"
+                "the IRI must be valid after the redaction"
             );
         }
     }

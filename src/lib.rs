@@ -157,6 +157,7 @@ pub mod normalize;
 pub(crate) mod parser;
 pub mod percent_encode;
 pub(crate) mod raw;
+pub mod redact_userinfo;
 pub mod resolve;
 pub mod spec;
 pub mod template;
