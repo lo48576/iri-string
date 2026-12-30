@@ -7,7 +7,7 @@ use std::path::Path;
 
 use iri_string::spec::UriSpec;
 use iri_string::template::simple_context::{SimpleContext, Value};
-use iri_string::template::{UriTemplateStr, UriTemplateString};
+use iri_string::template::UriTemplateString;
 
 use serde::Deserialize;
 use serde_json::Value as JsonValue;

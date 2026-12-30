@@ -15,7 +15,7 @@ std = ["alloc", "iri-string/std"]
 memchr = ["iri-string/memchr"]
 serde = ["iri-string/serde"]
 
-[dependencies]
+[dev-dependencies]
 iri-string = { path = ".." }
 
 # NOTE: `workspace.dependencies` is not yet supported on MSRV (1.60).
