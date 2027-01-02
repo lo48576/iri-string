@@ -482,3 +482,86 @@ fn prefix_modifier_for_fragmented_non_ascii_write() {
         assert_eq!(expanded.to_string(), "%CE%B1%CE%B2");
     }
 }
+
+#[test]
+fn reserved_expansion_for_triplets_not_decodable_as_utf8() {
+    let mut context = SimpleContext::new();
+    // "été à" in ISO-8859-1.
+    context.insert("latin1", "%E9t%E9%20%E0");
+    context.insert("ascii_after_invalid", "%E3%41bc");
+    context.insert("ascii2_after_invalid", "%E3%41%42c");
+    context.insert("valid_after_invalid", "%E3%CE%B1%41");
+
+    // `&[(template, expected)]`.
+    const CASES: &[(&str, &str)] = &[
+        ("{+latin1}", "%E9t%E9%20%E0"),
+        ("{#latin1}", "#%E9t%E9%20%E0"),
+        ("{+latin1:4}", "%E9t%E9%20"),
+        ("{+latin1:5}", "%E9t%E9%20%E0"),
+        ("{+ascii_after_invalid}", "%E3%41bc"),
+        ("{+ascii_after_invalid:3}", "%E3%41b"),
+        ("{+ascii2_after_invalid}", "%E3%41%42c"),
+        ("{+ascii2_after_invalid:2}", "%E3%41"),
+        ("{+valid_after_invalid}", "%E3%CE%B1%41"),
+        ("{+valid_after_invalid:2}", "%E3%CE%B1"),
+    ];
+
+    for (template, expected) in CASES {
+        let template = UriTemplateStr::new(template).expect("must be valid template");
+        let expanded = template
+            .expand::<UriSpec, _>(&context)
+            .expect("must not have variable type error");
+        assert_eq!(expanded.to_string(), *expected, "template={template:?}");
+
+        let expanded_dynamic = template
+            .expand_dynamic_to_string::<UriSpec, _>(&mut context.clone())
+            .expect("must not have variable type error");
+        assert_eq!(
+            expanded_dynamic, *expected,
+            "dynamic, template={template:?}"
+        );
+    }
+}
+
+#[test]
+fn reserved_expansion_for_fragmented_percent_write() {
+    use core::fmt;
+
+    #[derive(Clone, Copy)]
+    struct Fragmented(&'static [&'static str]);
+    impl fmt::Display for Fragmented {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0.iter().try_for_each(|s| f.write_str(s))
+        }
+    }
+    impl Context for Fragmented {
+        fn visit<V: Visitor>(&self, visitor: V) -> V::Result {
+            visitor.visit_string(*self)
+        }
+    }
+
+    // `&[(fragments, expected, expected_for_first_4_chars)]`.
+    const CASES: &[(&[&str], &str, &str)] = &[
+        (&["50", "%", " off"], "50%25%20off", "50%25%20"),
+        (&["caf%E9", "xyz"], "caf%E9xyz", "caf%E9"),
+        (&["a%E3%8", "xyz"], "a%E3%258xyz", "a%E3%258"),
+        (&["a%", "%", "xyz"], "a%25%25xyz", "a%25%25x"),
+        (&["a%", "4", "1xyz"], "a%41xyz", "a%41xy"),
+        (&["%CE", "%B1xyz"], "%CE%B1xyz", "%CE%B1xyz"),
+    ];
+
+    for (fragments, expected, expected_prefix) in CASES {
+        let context = Fragmented(fragments);
+        for (template, expected) in [("{+x}", expected), ("{+x:4}", expected_prefix)] {
+            let template = UriTemplateStr::new(template).expect("must be valid template");
+            let expanded = template
+                .expand::<UriSpec, _>(&context)
+                .expect("must not have variable type error");
+            assert_eq!(
+                expanded.to_string(),
+                *expected,
+                "template={template:?}, fragments={fragments:?}"
+            );
+        }
+    }
+}

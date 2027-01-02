@@ -142,25 +142,7 @@ where
         let mut rest = s;
         while !rest.is_empty() {
             let (len_consumed, result) = self.decoder.push_encoded(self.buf, rest);
-            if len_consumed == 0 {
-                // `rest` does not start with the percent-encoded triplets.
-                // Flush the decoder before attempting to decode more data.
-                if let Some(len_written) = self.decoder.flush(self.buf).map(NonZeroU8::get) {
-                    self.output_as_undecodable(len_written)?;
-                    rest = &rest[usize::from(len_written)..];
-                }
-
-                // Write plain string prefix (if found).
-                let (plain_prefix, suffix) = find_split(rest, b'%').unwrap_or((rest, ""));
-                debug_assert!(
-                    !plain_prefix.is_empty(),
-                    "`len_consumed == 0` indicates non-empty `rest` not starting with `%`"
-                );
-                self.result = (self.f)(PctEncodedFragments::NoPctStr(plain_prefix));
-                self.result_continue_or_err()?;
-                rest = suffix;
-                continue;
-            }
+            rest = &rest[len_consumed..];
 
             // Process decoding result.
             match result {
@@ -171,14 +153,27 @@ where
                     self.result = (self.f)(PctEncodedFragments::Char(frag, c));
                     self.result_continue_or_err()?;
                 }
+                PushResult::Undecodable(0) => {
+                    // The decoder has no pending data and `rest` does not start
+                    // with `%`. Write the plain string prefix.
+                    let (plain_prefix, suffix) = find_split(rest, b'%').unwrap_or((rest, ""));
+                    debug_assert!(
+                        !plain_prefix.is_empty(),
+                        "`Undecodable(0)` indicates non-empty `rest` not starting with `%`"
+                    );
+                    self.result = (self.f)(PctEncodedFragments::NoPctStr(plain_prefix));
+                    self.result_continue_or_err()?;
+                    rest = suffix;
+                }
                 PushResult::Undecodable(len_written) => {
+                    // Note that this can be the data from the previous writes,
+                    // i.e. `len_consumed` can be zero here.
                     self.output_as_undecodable(len_written)?;
                 }
                 PushResult::NeedMoreBytes => {
                     // Nothing to write at this time.
                 }
             }
-            rest = &rest[len_consumed..];
         }
         Ok(())
     }
@@ -194,7 +189,8 @@ enum PushResult {
     // `.1`: Decoded character.
     Decoded(NonZeroU8, char),
     /// Valid percent-encoded triplets but not decodable to valid UTF-8 sequence.
-    // `.0`: Length of undecodable fragment.
+    // `.0`: Length of undecodable fragment. Zero if the buffer is empty and the
+    // input does not start with `%`.
     Undecodable(u8),
 }
 
@@ -254,6 +250,50 @@ impl DecoderBuffer {
         }
     }
 
+    /// Pops the first character or the first invalid byte sequence from the buffer.
+    ///
+    /// Returns `None` if the buffer is empty or more triplets are necessary to
+    /// decide whether the content is decodable.
+    ///
+    /// # Preconditions
+    ///
+    /// * The buffer should not have an incomplete triplet.
+    #[must_use]
+    fn pop_decided(&mut self, buf: &mut [u8]) -> Option<PushResult> {
+        debug_assert_eq!(
+            self.len_encoded % 3,
+            0,
+            "[precondition] the buffer should not have an incomplete triplet"
+        );
+        let len_encoded = NonZeroU8::new(self.len_encoded)?;
+        let len_decoded = usize::from(self.len_encoded) / 3;
+        match core::str::from_utf8(&self.decoded[..len_decoded]) {
+            Ok(decoded_str) => {
+                // Successfully decoded.
+                let c = decoded_str
+                    .chars()
+                    .next()
+                    .expect("`decoded` buffer is nonempty");
+                self.write_and_pop(buf, len_encoded.get());
+                Some(PushResult::Decoded(len_encoded, c))
+            }
+            Err(e) => {
+                // Undecodable.
+                assert_eq!(
+                    e.valid_up_to(),
+                    0,
+                    "`decoded` buffer contains at most one character"
+                );
+                // `None` is unexpected EOF. Wait for remaining input.
+                let skip_len_decoded = e.error_len()?;
+                assert_ne!(skip_len_decoded, 0, "empty bytes cannot be invalid");
+                let len_result = skip_len_decoded as u8 * 3;
+                self.write_and_pop(buf, len_result);
+                Some(PushResult::Undecodable(len_result))
+            }
+        }
+    }
+
     /// Pushes the (possibly) encoded string to the buffer.
     ///
     /// When the push result is not `PctTripletPushResult::NeedMoreBytes`, the
@@ -268,8 +308,18 @@ impl DecoderBuffer {
             buf.len() >= 12,
             "[precondition] destination buffer should be at least 12 bytes"
         );
-        let mut chars = s.chars();
         let mut len_triplet_incomplete = self.len_encoded % 3;
+        if len_triplet_incomplete == 0 {
+            // The last triplet can be left in the buffer when the triplets
+            // before it turned out to be undecodable. It should be processed
+            // before more triplets are added, since it might be decodable or
+            // undecodable only by itself.
+            if let Some(result) = self.pop_decided(buf) {
+                return (0, result);
+            }
+        }
+
+        let mut chars = s.chars();
         for c in &mut chars {
             if len_triplet_incomplete == 0 {
                 // Expect `%`.
@@ -307,42 +357,10 @@ impl DecoderBuffer {
 
             // Now a new percent-encoded triplet is read.
             // Check if the buffer contains a valid decodable content.
-            let len_decoded = usize::from(self.len_encoded) / 3;
-            match core::str::from_utf8(&self.decoded[..len_decoded]) {
-                Ok(decoded_str) => {
-                    // Successfully decoded.
-                    let len_consumed = s.len() - chars.as_str().len();
-                    let c = decoded_str
-                        .chars()
-                        .next()
-                        .expect("`decoded` buffer is nonempty");
-                    let len_result = NonZeroU8::new(self.len_encoded).expect(
-                        "`encoded` buffer is nonempty since \
-                         `push_single_encoded_byte()` was called",
-                    );
-                    self.write_and_pop(buf, len_result.get());
-                    return (len_consumed, PushResult::Decoded(len_result, c));
-                }
-                Err(e) => {
-                    // Undecodable.
-                    assert_eq!(
-                        e.valid_up_to(),
-                        0,
-                        "`decoded` buffer contains at most one character"
-                    );
-                    let skip_len_decoded = match e.error_len() {
-                        // Unexpected EOF. Wait for remaining input.
-                        None => continue,
-                        // Skip invalid bytes.
-                        Some(v) => v,
-                    };
-                    let len_consumed = s.len() - chars.as_str().len();
-                    let len_result = skip_len_decoded as u8 * 3;
-                    assert_ne!(skip_len_decoded, 0, "empty bytes cannot be invalid");
-                    self.write_and_pop(buf, len_result);
-                    return (len_consumed, PushResult::Undecodable(len_result));
-                }
-            };
+            if let Some(result) = self.pop_decided(buf) {
+                let len_consumed = s.len() - chars.as_str().len();
+                return (len_consumed, result);
+            }
         }
         let len_consumed = s.len() - chars.as_str().len();
         (len_consumed, PushResult::NeedMoreBytes)

@@ -4,6 +4,8 @@
 * Support userinfo redaction.
 * Deprecate `{OwnedIri}::remove_nonempty_password_inline()` in favor of
   `{OwnedIri}::redact_userinfo_inline()`.
+* Fix panics and lost characters on URI template expansion of percent-encoded
+  triplets that are not valid UTF-8.
 
 ### Added
 * Support userinfo redaction.
@@ -24,6 +26,18 @@
         + `types::generic::RiReferenceString::redact_userinfo_inline()`
         + `types::generic::RiRelativeString::redact_userinfo_inline()`
         + `types::generic::RiString::redact_userinfo_inline()`
+
+### Fixed
+* Fix panics and lost characters on URI template expansion of percent-encoded
+  triplets that are not valid UTF-8.
+    + Reserved and fragment expansions (`{+var}` and `{#var}`) panicked for some
+      values with such triplets (such as `%E9%20%E9`), and dropped a triplet
+      for others (such as `%E3%41x` to `%E3x`).
+    + They also dropped a `%` or a triplet at the end of a `write_str()` call
+      when the value is a `Display` type that writes itself by multiple calls
+      (such as `SocketAddrV6` with a scope ID: `[fe80::1%2]:80` to
+      `[fe80::1]:80`).
+    + See [issue #75](https://github.com/lo48576/iri-string/issues/75).
 
 ### Changed (non-breaking)
 * Deprecate `{OwnedIri}::remove_nonempty_password_inline()` in favor of
